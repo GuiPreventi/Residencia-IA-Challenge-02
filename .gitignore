@@ -1,0 +1,10 @@
+node_modules/
+.venv/
+.env
+.runtime/
+*.db
+*.db-wal
+*.db-shm
+__pycache__/
+backend/upstream/BancoDados/
+backend/upstream/.runtime/

@@ -1,0 +1,11 @@
+{
+  "name": "niksen-frontend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server.mjs --dev",
+    "start": "node server.mjs",
+    "check": "node --check app.js && node --check server.mjs && node --check live-reload.js && node --check story-motion.js && node --check tree-art.js"
+  }
+}

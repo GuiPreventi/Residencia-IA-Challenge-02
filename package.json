@@ -1,0 +1,9 @@
+{
+  "name": "niksen",
+  "private": true,
+  "scripts": {
+    "dev": "node frontend/server.mjs --dev",
+    "start": "node frontend/server.mjs",
+    "check": "npm --prefix frontend run check"
+  }
+}
