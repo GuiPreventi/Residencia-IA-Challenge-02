@@ -6,8 +6,9 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createApi } from '../backend/api.mjs';
+import { createReports } from '../backend/reports.mjs';
 
-const api = createApi();
+const api = createApi({ reports: createReports() });
 
 const run = promisify(execFile);
 const autoOpen = !process.argv.includes('--no-open');
@@ -99,6 +100,7 @@ server.on('error', (error) => {
 
 server.on('listening', () => {
   const url = `http://127.0.0.1:${server.address().port}`;
+  if (!process.env.APP_URL) process.env.APP_URL = url;
   console.log(`Niksen: ${url}`);
   if (development) console.log('Recarga automática ativa. Salve os arquivos para atualizar o navegador.');
   if (autoOpen) void openBrowser(url);

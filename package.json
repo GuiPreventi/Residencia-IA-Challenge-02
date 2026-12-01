@@ -4,7 +4,11 @@
   "scripts": {
     "dev": "node frontend/server.mjs --dev",
     "start": "node frontend/server.mjs",
-    "check": "npm --prefix frontend run check"
+    "check": "npm --prefix frontend run check && node --check backend/api.mjs && node --check backend/reports.mjs",
+    "test": "node --test backend/tests/*.test.mjs",
+    "seed": "node backend/seed.mjs",
+    "graphs": "node backend/graphs.mjs",
+    "index-rag": "node backend/index-rag.mjs"
   },
   "dependencies": {
     "nodemailer": "^10.6.2"

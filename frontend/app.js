@@ -1,6 +1,9 @@
 import { setupStoryMotion } from './story-motion.js';
 import { treeArtwork } from './tree-art.js';
-import { login, restoreSession, startPortal } from './portal.js';
+import { login, restoreSession, startPortal, setReportViews } from './portal.js';
+import * as reportViews from './reports-ui.js';
+
+setReportViews(reportViews);
 
 let cleanupStoryMotion = () => {};
 const app = document.querySelector('#app');
@@ -101,10 +104,10 @@ document.addEventListener('click', e=> {
     case 'back-login': navigate('login'); break;
     case 'logout': logged=false; resetChat(); navigate('login'); break;
     case 'close': modal.close(); break;
-    case 'privacy': info('Sua privacidade importa.', 'Esta demonstração não possui backend. As conversas ficam apenas na memória da página e são apagadas ao sair, recarregar ou iniciar outra conversa. Apenas o perfil de demonstração pode ser salvo localmente. O painel mostra dados fictícios e oculta indicadores de equipes com menos de cinco respostas.'); break;
-    case 'about': info('Niksen. Um tempo para cuidar.', 'Inspirada na ideia de desacelerar, a Niksen propõe uma escuta mais humana sobre o trabalho. O projeto reúne conversa anônima, indicadores coletivos para gestores e RH. Você está explorando apenas o front-end, com dados e interações demonstrativos.'); break;
+    case 'privacy': info('Sua privacidade importa.', 'O acesso é protegido por login. Cada pessoa consulta apenas suas próprias avaliações; o RH acessa relatórios coletivos e o ADM gerencia acessos e equipes. E-mails são cifrados e senhas são protegidas por hash.'); break;
+    case 'about': info('Niksen. Um tempo para cuidar.', 'Inspirada na ideia de desacelerar, a Niksen propõe uma escuta mais humana sobre o trabalho. O projeto reúne conversa anônima, indicadores coletivos para gestores e RH. O acesso aos dados segue o perfil atribuído pela administração.'); break;
     case 'help': info('Você pode buscar apoio.', 'Se precisar de apoio, procure uma pessoa de confiança ou um profissional de saúde. Em uma emergência, procure o serviço de emergência da sua região. A Niksen não oferece atendimento de emergência.'); break;
-    case 'forgot': info('Recuperação de acesso', 'A recuperação por e-mail estará disponível quando a autenticação for integrada. Por enquanto, use “Explorar demonstração” para conhecer o espaço. Nenhuma senha é armazenada por este protótipo.'); break;
+    case 'forgot': info('Recuperação de acesso', 'Entre em contato com o administrador responsável pelos acessos da sua empresa. Não há cadastro público nesta plataforma.'); break;
     case 'new-chat': if(messages.length) openModal('Começar uma nova conversa?', '<p>As mensagens desta conversa serão descartadas. Você pode continuar aqui ou abrir um novo espaço de escuta.</p><div class="form-actions"><button class="secondary" data-action="close">Continuar aqui</button><button class="primary" data-action="confirm-new">Nova conversa</button></div>'); else { resetChat(); render(); document.querySelector('#message')?.focus(); } break;
     case 'confirm-new': modal.close(); resetChat(); render(); break;
     case 'delete-profile': openModal('Apagar seu perfil local?', '<p>Isso remove o nome, o e-mail e a área de atuação salvos neste navegador.</p><div class="form-actions"><button class="secondary" data-action="close">Manter perfil</button><button class="primary" data-action="confirm-delete">Apagar perfil</button></div>'); break;

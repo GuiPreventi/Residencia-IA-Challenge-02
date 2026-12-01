@@ -1,0 +1,90 @@
+import { ApiError, fail, id, json } from './api.mjs';
+import { decrypt, encrypt } from './security.mjs';
+import { transaction } from './database.mjs';
+import { chart, pythonBridge } from './integrations.mjs';
+
+const parse = (value,fallback={}) => value ? JSON.parse(value) : fallback;
+const mean = values => values.length ? values.reduce((a,b)=>a+b,0)/values.length : null;
+const sem = values => values.length>1 ? Math.sqrt(values.reduce((sum,v)=>sum+(v-mean(values))**2,0)/(values.length-1))/Math.sqrt(values.length) : null;
+const pillars = (scores,errors) => Object.fromEntries(Object.entries(scores).map(([key,value])=>[key,{score:typeof value==='object'?value.score:value,margem_erro:errors[key]??null}]));
+function week(value) {
+  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))fail(400,'Informe uma data no formato AAAA-MM-DD.');
+  const d=new Date(value+'T12:00:00Z');if(!Number.isFinite(d.getTime())||d.toISOString().slice(0,10)!==value)fail(400,'Data inválida.');
+  d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);const start=d.toISOString().slice(0,10);d.setUTCDate(d.getUTCDate()+7);return {start,end:d.toISOString().slice(0,10)};
+}
+function ownData(db,user,evaluation) {
+  const a=db.prepare('SELECT a.*,e.NomeEquipe FROM Avaliacao a LEFT JOIN Equipe e ON e.IdEquipe=a.IdEquipeColeta WHERE a.IdAvaliacao=? AND a.IdUsuario=?').get(id(evaluation),user.IdUsuario);
+  if(!a)fail(404,'Avaliação não encontrada.');
+  return {id_avaliacao:a.IdAvaliacao,identificador:`Usuário ${user.IdUsuario}`,equipe:a.NomeEquipe,periodo:a.Data,score_geral:a.ScoreGeral,itens_faltantes:a.ItensFaltantes,
+    pilares:pillars(parse(a.ScorePilaresJSON),parse(a.MargemErroPilaresJSON)),
+    historico:db.prepare('SELECT Data AS data,ScoreGeral AS score_geral FROM Avaliacao WHERE IdUsuario=? AND IdAvaliacao<=? ORDER BY Data,IdAvaliacao').all(user.IdUsuario,a.IdAvaliacao),
+    respostas:db.prepare('SELECT Pilar AS pilar,Pergunta AS pergunta,Nota AS nota FROM Respostas WHERE IdAvaliacao=? ORDER BY IdRespostas').all(a.IdAvaliacao)};
+}
+function aggregate(db,team,period) {
+  const rows=db.prepare(`SELECT a.* FROM Avaliacao a JOIN Usuario u ON u.IdUsuario=a.IdUsuario
+    WHERE a.IdEquipeColeta=? AND length(a.Data)>=10 AND substr(a.Data,1,10)>=? AND substr(a.Data,1,10)<?
+    AND u.IsRH=0 AND u.IsADM=0 ORDER BY a.Data DESC,a.IdAvaliacao DESC`).all(team,period.start,period.end);
+  const latest=new Map();for(const row of rows)if(!latest.has(row.IdUsuario))latest.set(row.IdUsuario,row);
+  const valid=[...latest.values()].filter(row=>Number.isFinite(row.ScoreGeral));
+  if(valid.length<5)fail(409,`A semana selecionada tem ${valid.length} participantes com score. São necessários pelo menos 5. Avaliações mensais ou trimestrais não são convertidas em dados semanais.`);
+  const values=valid.map(r=>r.ScoreGeral);const names=new Set(valid.flatMap(r=>Object.keys(parse(r.ScorePilaresJSON))));const result={};
+  for(const name of names){const scores=valid.map(r=>parse(r.ScorePilaresJSON)[name]).map(v=>typeof v==='object'?v?.score:v).filter(Number.isFinite);result[name]={score:mean(scores),margem_erro:sem(scores)};}
+  const history=db.prepare('SELECT DataRelatorio AS data,ScoreGeral AS score_geral FROM RelatorioEquipe r JOIN RelatorioSnapshot s ON s.IdRelatorio=r.IdRelatorio WHERE r.IdEquipe=? AND r.DataRelatorio<? ORDER BY r.DataRelatorio,r.IdRelatorio').all(team,period.start);
+  history.push({data:period.start,score_geral:mean(values)});
+  return {nome:db.prepare('SELECT NomeEquipe FROM Equipe WHERE IdEquipe=?').get(team).NomeEquipe,score_geral:mean(values),margem_erro:sem(values),pilares:result,historico:history,participantes:valid.length};
+}
+
+export function createReports({ getChart=chart, bridge=pythonBridge }={}) {
+  const generating=new Set();
+  async function generate(key,work) {if(generating.has(key))fail(409,'Esta análise já está sendo gerada.');generating.add(key);try{return await work();}finally{generating.delete(key);}}
+  function getTeamReport(db,key) {
+    const r=db.prepare('SELECT r.*,s.Payload FROM RelatorioEquipe r LEFT JOIN RelatorioSnapshot s ON s.IdRelatorio=r.IdRelatorio WHERE r.IdRelatorio=?').get(id(key));
+    if(!r)fail(404,'Relatório não encontrado.');
+    if(!r.Payload)fail(409,'Este relatório legado ainda não possui snapshot de participantes e exportação segura. Gere um relatório semanal com as avaliações datadas.');
+    return parse(decrypt(r.Payload));
+  }
+  async function download(res,snapshot,individual,format) {
+    const {html}=await bridge({operation:'render',snapshot,individual});
+    if(format==='html'){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Content-Disposition':'attachment; filename="relatorio-niksen.html"','Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox"});res.end(html);return;}
+    const {pdf}=await bridge({operation:'pdf',html});res.writeHead(200,{'Content-Type':'application/pdf','Content-Disposition':'attachment; filename="relatorio-niksen.pdf"','Cache-Control':'no-store'});res.end(Buffer.from(pdf,'base64'));
+  }
+  return async ({req,res,url,user,db,data}) => {
+    const p=url.pathname,method=req.method;
+    if(p.startsWith('/api/rh/')) {
+      if(!user.IsRH||user.IsADM)fail(403,'Relatórios de equipe são exclusivos do RH. O ADM não tem acesso.');
+      if(p==='/api/rh/teams'&&method==='GET'){
+        json(res,200,{teams:db.prepare('SELECT e.IdEquipe AS id,e.NomeEquipe AS nome,e.Ativa AS ativa,(SELECT COUNT(*) FROM RelatorioEquipe r WHERE r.IdEquipe=e.IdEquipe) AS relatorios FROM Equipe e WHERE e.Ativa=1 OR EXISTS(SELECT 1 FROM RelatorioEquipe r WHERE r.IdEquipe=e.IdEquipe) ORDER BY e.NomeEquipe').all()});return true;
+      }
+      const list=p.match(/^\/api\/rh\/teams\/(\d+)\/reports$/);
+      if(list){const team=id(list[1]);if(!db.prepare('SELECT 1 FROM Equipe WHERE IdEquipe=?').get(team))fail(404,'Equipe não encontrada.');
+        if(method==='GET'){json(res,200,{reports:db.prepare('SELECT r.IdRelatorio AS id,r.DataRelatorio AS data,s.InicioSemana AS inicio,s.FimSemana AS fim FROM RelatorioEquipe r LEFT JOIN RelatorioSnapshot s ON s.IdRelatorio=r.IdRelatorio WHERE r.IdEquipe=? ORDER BY r.DataRelatorio DESC,r.IdRelatorio DESC').all(team)});return true;}
+        if(method==='POST'){
+          const input=await data();const period=week(input.date);const key=`team:${team}:${period.start}`;
+          const value=await generate(key,async()=>{
+            if(db.prepare('SELECT 1 FROM RelatorioEquipe WHERE IdEquipe=? AND DataRelatorio=?').get(team,period.start))fail(409,'Já existe um relatório para esta semana.');
+            const grupo=aggregate(db,team,period);
+            const grafico_b64=await getChart(grupo.historico,false);
+            const result=await bridge({operation:'analyze',dados:grupo,grafico_b64,individual:false});
+            const snapshot={grupo,analise:result.analise,fontes:result.fontes,grafico_b64,inicio:period.start,fim:period.end,geradoEm:new Date().toISOString()};
+            return transaction(db,()=>{
+              if(db.prepare('SELECT 1 FROM RelatorioEquipe WHERE IdEquipe=? AND DataRelatorio=?').get(team,period.start))fail(409,'Já existe um relatório para esta semana.');
+              const r=db.prepare('INSERT INTO RelatorioEquipe(IdEquipe,DataRelatorio,ScoreGeral,MargemErroGeral,ScorePilaresJSON,MargemErroPilaresJSON,AnaliseAgente,ConclusaoAgente) VALUES (?,?,?,?,?,?,?,?)').run(team,period.start,grupo.score_geral,grupo.margem_erro,JSON.stringify(Object.fromEntries(Object.entries(grupo.pilares).map(([k,v])=>[k,v.score]))),JSON.stringify(Object.fromEntries(Object.entries(grupo.pilares).map(([k,v])=>[k,v.margem_erro]))),JSON.stringify(result.analise),result.analise.conclusao_grupo??null);
+              db.prepare('INSERT INTO RelatorioSnapshot(IdRelatorio,InicioSemana,FimSemana,Payload) VALUES (?,?,?,?)').run(r.lastInsertRowid,period.start,period.end,encrypt(JSON.stringify(snapshot)));return {id:Number(r.lastInsertRowid)};
+            });
+          });json(res,201,value);return true;
+        }
+      }
+      const report=p.match(/^\/api\/rh\/reports\/(\d+)(?:\/(pdf|html))?$/);
+      if(report&&method==='GET'){const snapshot=getTeamReport(db,report[1]);if(report[2])await download(res,snapshot,false,report[2]);else json(res,200,{report:snapshot});return true;}
+    }
+    if(p==='/api/me/evaluations'&&method==='GET'){json(res,200,{evaluations:db.prepare('SELECT IdAvaliacao AS id,Data AS data,ItensFaltantes AS itens_faltantes FROM Avaliacao WHERE IdUsuario=? ORDER BY Data DESC,IdAvaliacao DESC').all(user.IdUsuario)});return true;}
+    const mine=p.match(/^\/api\/me\/evaluations\/(\d+)(?:\/(generate|pdf|html))?$/);
+    if(mine){const dados=ownData(db,user,mine[1]);const saved=db.prepare('SELECT Payload FROM RelatorioSnapshot WHERE IdAvaliacao=?').get(dados.id_avaliacao);let snapshot=saved?parse(decrypt(saved.Payload)):{dados,analise:null,fontes:[],grafico_b64:null};
+      if(mine[2]==='generate'&&method==='POST'){
+        snapshot=await generate('own:'+dados.id_avaliacao,async()=>{const grafico_b64=await getChart(dados.historico,true);const result=await bridge({operation:'analyze',dados,grafico_b64,individual:true});const value={dados,analise:result.analise,fontes:result.fontes,grafico_b64,geradoEm:new Date().toISOString()};db.prepare('INSERT INTO RelatorioSnapshot(IdAvaliacao,Payload) VALUES (?,?) ON CONFLICT(IdAvaliacao) DO UPDATE SET Payload=excluded.Payload').run(dados.id_avaliacao,encrypt(JSON.stringify(value)));return value;});json(res,200,{report:snapshot});return true;
+      }
+      if(method==='GET'){if(['pdf','html'].includes(mine[2]))await download(res,snapshot,true,mine[2]);else if(!mine[2])json(res,200,{report:snapshot});else return false;return true;}
+    }
+    return false;
+  };
+}

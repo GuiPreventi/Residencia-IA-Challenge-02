@@ -1,0 +1,93 @@
+# Backend Niksen
+
+Node serve a API e o front no mesmo endereço. O banco é SQLite com o schema fornecido em `database (2).py`, preservado em `upstream/database.py`. Requer Node 24.13+.
+
+## Permissões
+
+| Perfil | Acesso |
+| --- | --- |
+| Usuário | Somente suas avaliações e seu relatório individual |
+| RH | Seu relatório e relatórios das equipes por data |
+| ADM | Seu relatório, cadastro de usuários, equipes e alocação de membros; sem relatórios coletivos |
+
+Não há cadastro público. ADM e RH são perfis separados. As permissões são verificadas no servidor, inclusive nos downloads. O último ADM ativo não pode ser desativado. Equipes excluídas são arquivadas e os membros ficam sem equipe; relatórios históricos são preservados. Usuários excluídos pela administração são desativados e suas sessões revogadas.
+
+## Proteção de acesso
+
+- Senha aleatória com 18 bytes de aleatoriedade criptográfica. O rascunho é vinculado ao ADM e ao e-mail, expira em cinco minutos e não aceita senha arbitrária enviada pelo cliente.
+- Senhas no banco: scrypt com salt aleatório, N=131072, r=8, p=1. Não são criptografia reversível.
+- E-mails: AES-256-GCM e índice HMAC-SHA256 para busca. Snapshots completos dos relatórios também são cifrados.
+- Chave: `NIKSEN_MASTER_KEY` ou `.runtime/key.hex`, fora do Git. Preserve essa chave nos backups; perdê-la impede decifrar e-mails e snapshots. Em produção, forneça a chave por um gerenciador de segredos.
+- O SQLite inteiro não é criptografado. Os campos das tabelas clínicas originais mantêm o formato do schema fornecido. Proteja o volume e os backups e restrinja o acesso ao arquivo.
+- Sessões: tokens aleatórios, apenas SHA-256 no banco, expiração de 8 horas, cookies HttpOnly/SameSite=Strict, proteção CSRF e conferência da origem. Use HTTPS e `COOKIE_SECURE=1` em produção. Login tem limitação de tentativas por IP.
+- Cadastro reserva uma conta inativa, envia o e-mail e ativa após aceitação SMTP. Falha remove a reserva e retorna erro. Aceitação SMTP não garante entrega na caixa de entrada; uma interrupção entre envio e ativação pode exigir intervenção do ADM.
+- Novas contas devem trocar a senha no primeiro acesso. As três contas locais de teste não exigem essa troca e o seed não envia e-mails.
+
+## Google
+
+Copie `.env.example` para `.env` na raiz. Preencha `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `CORPORATE_DOMAINS` e `APP_URL`. Padrão: `smtp.gmail.com:465`, TLS. Use uma senha de aplicativo autorizada pela política da conta, não a senha normal. Se a organização exigir OAuth/relay, esse mecanismo precisa ser configurado antes do envio.
+
+Fontes: [SMTP do Gmail](https://developers.google.com/workspace/gmail/imap/imap-smtp), [senhas de aplicativo](https://support.google.com/accounts/answer/185833).
+
+## Mudanças no SQLite
+
+As migrações aditivas são executadas na inicialização:
+
+- `Usuario.IsADM`: separa administração de RH.
+- `Usuario.LoginHash`: permite buscar o e-mail cifrado.
+- `Usuario.Ativo` e `TrocarSenha`: desativação e troca da senha temporária.
+- `Equipe.Ativa`: arquivamento sem apagar o histórico.
+- `Avaliacao.ItensFaltantes`: garante a coluna já prevista pelo módulo fornecido.
+- `Avaliacao.IdEquipeColeta` e trigger: preservam a equipe da avaliação após transferências. Avaliações antigas recebem a equipe atual na primeira migração, pois o schema antigo não registra transferências históricas.
+- `SessaoWeb`: sessões e expiração.
+- `RelatorioSnapshot`: snapshot cifrado, período semanal, gráfico e fontes; também vincula análise individual à avaliação.
+- `WebMigracao` e índices: controle de migração e busca.
+
+Logins e senhas em texto claro do protótipo são convertidos na inicialização, preservando o acesso e exigindo troca da senha. Antes de usar um banco existente, mantenha backup e preserve a chave. O Agente 1 deve apontar para o mesmo arquivo de `NIKSEN_DB_PATH`; novos usuários devem ser cadastrados pela API, pois `criar_usuario` no módulo legado não aplica a proteção web.
+
+## Análises e exportação
+
+RH navega por equipe → datas → análise. A geração é manual; nenhum agendamento foi criado. A data escolhida define a semana de segunda-feira a domingo. Entram apenas avaliações com data completa (`AAAA-MM-DD`, opcionalmente com horário). Valores mensais ou trimestrais não são convertidos em semanas. Cada colaborador entra uma vez, pela última avaliação da semana; RH e ADM não entram na média coletiva. São necessários cinco participantes com score. Médias e erro padrão seguem o módulo fornecido.
+
+O backend chama a API real `POST /graficos/evolucao-score` antes do Agente 2. O gráfico é salvo no snapshot; menos de duas medições resulta em ausência de gráfico. Falhas não geram dados ou análises fictícias.
+
+`bridge.py` usa o Agente 2 e o RAG consultados no GitHub. É necessário Ollama, o modelo do projeto e a base `BancoDados` indexada. `AGENT_WORKDIR` aponta para a pasta que contém essa base. Instale as dependências do RAG com `.venv/Scripts/python.exe -m pip install -r backend/requirements-rag.txt`. Sem referências relevantes, a geração retorna erro explícito.
+
+PDF e HTML usam os templates originais Jinja2/WeasyPrint. O RH recebe somente os blocos 0 e 1, sem os blocos individuais. O usuário recebe o modelo individual apenas com seus dados. Relatórios legados sem snapshot não são expostos como relatórios semanais seguros; a interface informa a limitação.
+
+No Windows, as DLLs do PDF podem ser instaladas com `.venv/Scripts/python.exe backend/upstream/instalar_bibliotecas_pdf.py`, o instalador existente no repositório. Os arquivos ficam no diretório local ignorado pelo Git. Não é necessária instalação global.
+
+O chat do Agente 1 continua fora desta integração de login/relatórios. O backend lê suas avaliações reais no SQLite e não cria coletas fictícias.
+
+### Verificação neste computador
+
+Os testes de permissões, login, troca de senha, CRUD e snapshots passaram. A API real devolveu um PNG válido; os dois templates originais geraram PDFs válidos. ADM, RH e usuário foram testados em navegador, incluindo layout móvel e logout.
+
+Os sete documentos de `C:\Users\guipr\Downloads\aqui` foram preservados em `backend/knowledge`, junto ao código de ingestão fornecido. Execute `npm.cmd run index-rag` para montar `backend/upstream/BancoDados`.
+
+A indexação foi tentada, mas o Controle de Aplicativos do Windows bloqueou uma DLL do NumPy (`_sfc64`). Não foi alterada nenhuma política de segurança. A base permanece pendente de indexação em um ambiente autorizado. Ollama também não estava disponível. Por isso, não houve validação de análise textual real; os testes de geração usam respostas isoladas de teste e nenhum dado de saúde fictício foi colocado no banco da aplicação.
+
+O envio real pelo Google depende do remetente, domínio e credencial no `.env`; foram testados o contrato de envio e a falha segura, sem enviar mensagens externas nesta implementação.
+
+## Endpoints
+
+| Rota | Acesso |
+| --- | --- |
+| `POST /api/login`, `GET /api/session`, `POST /api/logout` | Sessão |
+| `POST /api/password` | Próprio usuário |
+| `GET/POST /api/admin/teams`, `PUT/DELETE /api/admin/teams/:id` | ADM |
+| `GET/POST /api/admin/users`, `PUT/DELETE /api/admin/users/:id` | ADM |
+| `POST /api/admin/password` | ADM; geração de rascunho de senha |
+| `GET /api/rh/teams`, `GET/POST /api/rh/teams/:id/reports` | RH |
+| `GET /api/rh/reports/:id`, `/:id/pdf`, `/:id/html` | RH |
+| `GET /api/me/evaluations`, `GET /api/me/evaluations/:id` | Dono dos dados |
+| `POST /api/me/evaluations/:id/generate`, `GET .../:id/pdf`, `GET .../:id/html` | Dono dos dados |
+
+## Fontes do repositório
+
+O `main` contém documentação; a implementação estava nos branches. As cópias de referência ficam em `backend/upstream`, com prompts preservados.
+
+- [README](https://github.com/GuiPreventi/Residencia-IA-Challenge-02/blob/94daf168145eec128a38a816bd1c41cdf3be2dbe/README.md).
+- Branch `comunicação-agentes`, commit `9bd8e3763647215dce6175a93e2e52084ce49c13`: [Agente 2/template coletivo](https://github.com/GuiPreventi/Residencia-IA-Challenge-02/blob/9bd8e3763647215dce6175a93e2e52084ce49c13/criaDoc.py), [template individual](https://github.com/GuiPreventi/Residencia-IA-Challenge-02/blob/9bd8e3763647215dce6175a93e2e52084ce49c13/relatorio_individual.py), API, cliente e instalador de PDF.
+- [RAG](https://github.com/GuiPreventi/Residencia-IA-Challenge-02/blob/88a4068abfbfa4227dae5ec31f5cbe9c00db5de3/rag.py), branch `Integração-Dois-Agentes`.
+- Schema: arquivo `database (2).py` anexado pelo usuário.
