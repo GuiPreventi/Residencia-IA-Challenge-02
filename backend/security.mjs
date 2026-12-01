@@ -1,4 +1,4 @@
-import { randomBytes, scrypt, timingSafeEqual, createCipheriv, createDecipheriv, createHmac, createHash } from 'node:crypto';
+import { randomBytes, scrypt, scryptSync, timingSafeEqual, createCipheriv, createDecipheriv, createHmac, createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -41,6 +41,11 @@ export function decrypt(value) {
 export async function hashPassword(password) {
   const salt = randomBytes(16).toString('hex');
   const hash = await derive(password, salt, 64, { N: 131072, r: 8, p: 1, maxmem: 160 * 1024 * 1024 });
+  return `scrypt1:${salt}:${hash.toString('hex')}`;
+}
+export function migrateLegacyPassword(password) {
+  const salt = randomBytes(16).toString('hex');
+  const hash = scryptSync(password, salt, 64, { N: 131072, r: 8, p: 1, maxmem: 160 * 1024 * 1024 });
   return `scrypt1:${salt}:${hash.toString('hex')}`;
 }
 export async function verifyPassword(password, stored) {

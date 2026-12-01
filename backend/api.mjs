@@ -104,6 +104,7 @@ export function createApi({ db = openDatabase(), deliver = sendCredentials, repo
           if (!draft || draft.actor !== user.IdUsuario || draft.until < Date.now() || draft.email !== normalizeEmail(data.email)) fail(400, 'Gere uma nova senha para este e-mail.');
           const [adm,rh] = roles(data); const team = teamExists(data.teamId ?? null);
           if (db.prepare('SELECT 1 FROM Usuario WHERE LoginHash=?').get(loginIndex(draft.email))) fail(409, 'Este e-mail já está cadastrado.');
+          drafts.delete(data.draft);
           const hashed = await hashPassword(draft.password);
           // Reserve the email while SMTP is running; an inactive reservation cannot log in.
           const result = db.prepare('INSERT INTO Usuario(Login,LoginHash,Senha,IsADM,IsRH,IdEquipe,Ativo,TrocarSenha) VALUES (?,?,?,?,?,?,0,1)').run(encrypt(draft.email),loginIndex(draft.email),hashed,adm,rh,team);

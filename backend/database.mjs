@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import { dbPath } from './config.mjs';
-import { encrypt, loginIndex } from './security.mjs';
+import { encrypt, loginIndex, migrateLegacyPassword } from './security.mjs';
 
 export function openDatabase(filename = dbPath) {
   fs.mkdirSync(path.dirname(filename), { recursive: true });
@@ -44,11 +44,14 @@ export function openDatabase(filename = dbPath) {
     db.exec(`UPDATE Avaliacao SET IdEquipeColeta=(SELECT IdEquipe FROM Usuario WHERE Usuario.IdUsuario=Avaliacao.IdUsuario) WHERE IdEquipeColeta IS NULL`);
     db.prepare('INSERT INTO WebMigracao(Nome) VALUES (?)').run('equipe-coleta-v1');
   }
-  // Existing plain logins are encrypted. Legacy passwords must be reset by ADM,
-  // never accepted as plaintext by the web login.
+  // The supplied prototype stored credentials in plaintext. Convert them once,
+  // preserving login compatibility and requiring a password change afterward.
   for (const u of db.prepare('SELECT IdUsuario,Login FROM Usuario WHERE LoginHash IS NULL').all()) {
     if (u.Login.startsWith('enc1:')) throw new Error('Login criptografado sem índice; verifique a migração.');
     db.prepare('UPDATE Usuario SET Login=?,LoginHash=? WHERE IdUsuario=?').run(encrypt(u.Login), loginIndex(u.Login), u.IdUsuario);
+  }
+  for (const u of db.prepare("SELECT IdUsuario,Senha FROM Usuario WHERE Senha NOT LIKE 'scrypt1:%'").all()) {
+    db.prepare('UPDATE Usuario SET Senha=?,TrocarSenha=1 WHERE IdUsuario=?').run(migrateLegacyPassword(u.Senha),u.IdUsuario);
   }
   return db;
 }

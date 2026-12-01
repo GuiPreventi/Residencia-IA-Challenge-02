@@ -24,6 +24,7 @@ function showNotice(message) { notice=message; const status=$('#portal-notice');
 function closeDialog() { $('#modal').close(); }
 function dialog(title,body) { const m=$('#modal');m.innerHTML=`<button class="close icon-button" data-portal="close" aria-label="Fechar janela">×</button><h2 id="modal-title">${title}</h2>${body}`;m.showModal(); }
 export async function startPortal(data, utilities) {
+  reportViews?.reset();
   session=data.user;csrf=data.csrf;ui=utilities;view=session.mustChangePassword?'password':'mine';notice='';await render();
 }
 function passwordView() { return `<div class="section-heading"><div><h1>Trocar senha</h1><p>${session.mustChangePassword?'Defina sua senha para continuar.':'Após salvar, entre novamente com sua nova senha.'}</p></div></div><form id="portal-password" class="panel account-form"><label for="old-password">Senha atual</label><input id="old-password" name="currentPassword" type="password" required autocomplete="current-password"><label for="new-password">Nova senha · mínimo de 12 caracteres</label><input id="new-password" name="password" type="password" required minlength="12" maxlength="256" autocomplete="new-password"><label for="confirm-password">Confirme a nova senha</label><input id="confirm-password" name="confirm" type="password" required autocomplete="new-password"><button class="primary">Salvar nova senha</button></form>`; }
@@ -46,7 +47,7 @@ document.addEventListener('click',async event=>{
   const button=event.target.closest('[data-portal]');if(!button||!session)return;
   const action=button.dataset.portal,key=Number(button.dataset.id);
   try {
-    if(action==='nav'){view=button.dataset.view;notice='';draft=null;await render();$('#main').focus();window.scrollTo(0,0);}
+    if(action==='nav'){reportViews?.reset();view=button.dataset.view;notice='';draft=null;await render();$('#main').focus();window.scrollTo(0,0);}
     if(action==='logout'){await request('/logout',{method:'POST',body:{}});session=null;csrf='';ui.onExit();}
     if(action==='close')closeDialog();
     if(action==='new-team'||action==='edit-team'){const t=teams.find(t=>t.id===key);dialog(t?'Editar equipe':'Criar equipe',`<form id="portal-team" data-id="${t?.id||''}"><label for="team-name">Nome da equipe</label><input id="team-name" name="nome" required maxlength="120" value="${ui.escape(t?.nome||'')}"><button class="primary">Salvar equipe</button></form>`);}
