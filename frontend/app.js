@@ -1,5 +1,6 @@
 import { setupStoryMotion } from './story-motion.js';
 import { treeArtwork } from './tree-art.js';
+import { login, restoreSession, startPortal } from './portal.js';
 
 let cleanupStoryMotion = () => {};
 const app = document.querySelector('#app');
@@ -65,7 +66,7 @@ function storyPresentation() {
 }
 
 function renderAuth() {
-  app.innerHTML = `<div class="auth-page"><section class="auth-story" tabindex="0" aria-label="Apresentação da Niksen"><div class="story-header">${logo}<a class="story-about-link" href="#sobre-nos">Sobre nós</a></div>${storyPresentation()}<div class="story-footer"><div class="story-bottom">Uma conversa, sem pressa.<span>Feito para cuidar de pessoas.</span></div>${footer()}</div></section><section class="auth-content"><div class="auth-top"><span>Seu espaço de cuidado</span><button class="text-button" data-action="about">Conheça a Niksen ${icon('leaf')}</button></div><main id="main" class="auth-form-wrap" tabindex="-1"><div class="welcome-mark">${icon('leaf')}</div><h2>Que bom ter você aqui.</h2><p>Entre para acompanhar e cuidar da sua equipe.</p><form id="auth-form"><label for="email">E-mail de trabalho</label><input id="email" name="email" type="email" autocomplete="email" placeholder="voce@empresa.com.br" required maxlength="120"><div class="label-row"><label for="password">Senha</label><button type="button" class="text-button" data-action="forgot">Esqueci minha senha</button></div><div class="password-field"><input id="password" name="password" type="password" autocomplete="current-password" placeholder="Digite sua senha" minlength="1" required><button type="button" class="icon-button" data-action="password" aria-label="Mostrar senha" aria-pressed="false">${icon('eye')}</button></div><p class="demo-note">Ambiente de demonstração. Use um e-mail fictício e uma senha de teste. Nenhuma conta será criada.</p><button class="primary full" type="submit">Entrar no meu espaço</button></form><div class="separator"><span>ou, se preferir</span></div><button class="secondary full" data-action="demo">Explorar demonstração</button><button class="anonymous-link" data-action="anonymous">${icon('shield')} Sou colaborador e quero conversar</button><p class="auth-privacy">Sua escuta é anônima e separada do acesso de gestão.</p></main><div class="auth-mobile-footer">${footer()}</div></section></div>`;
+  app.innerHTML = `<div class="auth-page"><section class="auth-story" tabindex="0" aria-label="Apresentação da Niksen"><div class="story-header">${logo}<a class="story-about-link" href="#sobre-nos">Sobre nós</a></div>${storyPresentation()}<div class="story-footer"><div class="story-bottom">Uma conversa, sem pressa.<span>Feito para cuidar de pessoas.</span></div>${footer()}</div></section><section class="auth-content"><div class="auth-top"><span>Seu espaço de cuidado</span><button class="text-button" data-action="about">Conheça a Niksen ${icon('leaf')}</button></div><main id="main" class="auth-form-wrap" tabindex="-1"><div class="welcome-mark">${icon('leaf')}</div><h2>Que bom ter você aqui.</h2><p>Entre para acompanhar e cuidar da sua equipe.</p><form id="auth-form"><label for="email">E-mail de trabalho</label><input id="email" name="email" type="email" autocomplete="email" placeholder="voce@empresa.com.br" required maxlength="120"><div class="label-row"><label for="password">Senha</label><button type="button" class="text-button" data-action="forgot">Esqueci minha senha</button></div><div class="password-field"><input id="password" name="password" type="password" autocomplete="current-password" placeholder="Digite sua senha" minlength="1" required><button type="button" class="icon-button" data-action="password" aria-label="Mostrar senha" aria-pressed="false">${icon('eye')}</button></div><p class="demo-note">Use o acesso fornecido pelo administrador da sua empresa.</p><p id="login-error" role="alert" class="portal-error" hidden></p><button class="primary full" type="submit">Entrar no meu espaço</button></form></main><div class="auth-mobile-footer">${footer()}</div></section></div>`;
 }
 function shell(content) {
   const links = [['chat','chat','Espaço de escuta'],['dashboard','grid','Visão da equipe'],['profile','user','Meu perfil']];
@@ -111,10 +112,15 @@ document.addEventListener('click', e=> {
     case 'export': exportSummary(); break;
   }
 });
-document.addEventListener('submit',e=> {
+document.addEventListener('submit',async e=> {
   if(!['auth-form','profile-form','composer','consent-form'].includes(e.target.id)) return;
   e.preventDefault(); const data=new FormData(e.target);
-  if(e.target.id==='auth-form') { profile={...profile,email:String(data.get('email'))}; logged=true; navigate('chat'); notify('Você entrou no ambiente de demonstração.'); }
+  if(e.target.id==='auth-form') {
+    const button=e.target.querySelector('button[type=submit]');button.disabled=true;
+    try { const authenticated=await login(String(data.get('email')),String(data.get('password'))); cleanupStoryMotion(); await startPortal(authenticated,{logo,icon,escape,onExit:()=>{logged=false;render();}}); }
+    catch(error){const message=document.querySelector('#login-error');message.hidden=false;message.textContent=error.message;}
+    finally{button.disabled=false;}
+  }
   if(e.target.id==='profile-form') { const name=String(data.get('name')).trim(); if(!name) { document.querySelector('#profile-name').setCustomValidity('Digite seu nome.'); document.querySelector('#profile-name').reportValidity(); return; } profile={name,email:String(data.get('email')),role:String(data.get('role'))}; try {localStorage.setItem('niksen-profile',JSON.stringify(profile)); render(); notify('Perfil salvo neste navegador.');} catch { render(); notify('Perfil atualizado nesta sessão. O navegador não permitiu salvá-lo.'); } }
   if(e.target.id==='composer') sendMessage(document.querySelector('#message').value);
   if(e.target.id==='consent-form') { consent=true; team=document.querySelector('#consent-team').value; modal.close(); sendMessage(String(data.get('pending'))); }
@@ -124,3 +130,5 @@ document.addEventListener('keydown',e=> { if(e.target.id==='message' && e.key===
 document.addEventListener('change',e=> { if(e.target.id==='team-filter') {team=e.target.value;render();document.querySelector('#team-filter').focus();} });
 function exportSummary() { const t=demoTeams.find(t=>t.name===team)||demoTeams[0]; if(t.count<5) {notify('O resumo exige pelo menos cinco respostas.');return;} const summary=`NIKSEN — RESUMO DEMONSTRATIVO\n\nDados fictícios. Sem valor clínico.\nEquipe: ${t.name}\nCiclo: novembro de 2026\nParticipação: ${t.count} de ${t.total}\nIndicador coletivo ilustrativo: ${t.score} / 5\n\nNenhum resultado individual é incluído. Nenhuma avaliação real foi realizada.\n`; const url=URL.createObjectURL(new Blob([summary],{type:'text/plain;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download='niksen-resumo-demonstrativo.txt';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);notify('Resumo demonstrativo exportado.'); }
 render();
+
+restoreSession().then(authenticated=>{if(authenticated){cleanupStoryMotion();startPortal(authenticated,{logo,icon,escape,onExit:()=>{logged=false;render();}});}});

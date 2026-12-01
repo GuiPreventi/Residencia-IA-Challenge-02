@@ -5,5 +5,8 @@
     "dev": "node frontend/server.mjs --dev",
     "start": "node frontend/server.mjs",
     "check": "npm --prefix frontend run check"
+  },
+  "dependencies": {
+    "nodemailer": "^10.6.2"
   }
 }

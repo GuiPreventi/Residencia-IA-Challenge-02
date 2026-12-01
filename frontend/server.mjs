@@ -5,6 +5,9 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { createApi } from '../backend/api.mjs';
+
+const api = createApi();
 
 const run = promisify(execFile);
 const autoOpen = !process.argv.includes('--no-open');
@@ -53,6 +56,7 @@ if (development) {
 
 const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png' };
 const server = http.createServer(async (req, res) => {
+  if (await api.route(req, res)) return;
   try {
     const pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
     if (development && pathname === '/__niksen_events') {

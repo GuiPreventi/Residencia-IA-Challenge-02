@@ -1,0 +1,59 @@
+import { DatabaseSync } from 'node:sqlite';
+import fs from 'node:fs';
+import path from 'node:path';
+import { dbPath } from './config.mjs';
+import { encrypt, loginIndex } from './security.mjs';
+
+export function openDatabase(filename = dbPath) {
+  fs.mkdirSync(path.dirname(filename), { recursive: true });
+  const db = new DatabaseSync(filename);
+  db.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;');
+  db.exec(fs.readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'));
+  function add(table, name, declaration) {
+    if (!db.prepare(`PRAGMA table_info(${table})`).all().some(c => c.name === name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${declaration}`);
+  }
+  add('Usuario', 'IsADM', 'INTEGER NOT NULL DEFAULT 0');
+  add('Usuario', 'LoginHash', 'TEXT');
+  add('Usuario', 'Ativo', 'INTEGER NOT NULL DEFAULT 1');
+  add('Usuario', 'TrocarSenha', 'INTEGER NOT NULL DEFAULT 1');
+  add('Equipe', 'Ativa', 'INTEGER NOT NULL DEFAULT 1');
+  add('Avaliacao', 'ItensFaltantes', 'INTEGER NOT NULL DEFAULT 0');
+  add('Avaliacao', 'IdEquipeColeta', 'INTEGER REFERENCES Equipe(IdEquipe) ON DELETE SET NULL');
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS WebMigracao (Nome TEXT PRIMARY KEY, AplicadaEm TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+    CREATE TABLE IF NOT EXISTS SessaoWeb (
+      TokenHash TEXT PRIMARY KEY, IdUsuario INTEGER NOT NULL REFERENCES Usuario(IdUsuario) ON DELETE CASCADE,
+      CSRF TEXT NOT NULL, ExpiraEm INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS RelatorioSnapshot (
+      IdSnapshot INTEGER PRIMARY KEY, IdRelatorio INTEGER UNIQUE REFERENCES RelatorioEquipe(IdRelatorio) ON DELETE CASCADE,
+      IdAvaliacao INTEGER UNIQUE REFERENCES Avaliacao(IdAvaliacao) ON DELETE CASCADE,
+      InicioSemana TEXT, FimSemana TEXT, Payload TEXT NOT NULL,
+      CHECK ((IdRelatorio IS NOT NULL) != (IdAvaliacao IS NOT NULL))
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS UsuarioLoginHash ON Usuario(LoginHash);
+    CREATE INDEX IF NOT EXISTS AvaliacaoEquipeData ON Avaliacao(IdEquipeColeta,Data);
+    CREATE INDEX IF NOT EXISTS AvaliacaoUsuarioData ON Avaliacao(IdUsuario,Data);
+    CREATE INDEX IF NOT EXISTS RelatorioEquipeData ON RelatorioEquipe(IdEquipe,DataRelatorio);
+    CREATE TRIGGER IF NOT EXISTS AvaliacaoEquipeColeta AFTER INSERT ON Avaliacao
+      WHEN NEW.IdEquipeColeta IS NULL BEGIN
+      UPDATE Avaliacao SET IdEquipeColeta=(SELECT IdEquipe FROM Usuario WHERE IdUsuario=NEW.IdUsuario) WHERE IdAvaliacao=NEW.IdAvaliacao;
+    END;
+  `);
+  if (!db.prepare('SELECT 1 FROM WebMigracao WHERE Nome=?').get('equipe-coleta-v1')) {
+    db.exec(`UPDATE Avaliacao SET IdEquipeColeta=(SELECT IdEquipe FROM Usuario WHERE Usuario.IdUsuario=Avaliacao.IdUsuario) WHERE IdEquipeColeta IS NULL`);
+    db.prepare('INSERT INTO WebMigracao(Nome) VALUES (?)').run('equipe-coleta-v1');
+  }
+  // Existing plain logins are encrypted. Legacy passwords must be reset by ADM,
+  // never accepted as plaintext by the web login.
+  for (const u of db.prepare('SELECT IdUsuario,Login FROM Usuario WHERE LoginHash IS NULL').all()) {
+    if (u.Login.startsWith('enc1:')) throw new Error('Login criptografado sem índice; verifique a migração.');
+    db.prepare('UPDATE Usuario SET Login=?,LoginHash=? WHERE IdUsuario=?').run(encrypt(u.Login), loginIndex(u.Login), u.IdUsuario);
+  }
+  return db;
+}
+export function transaction(db, action) {
+  db.exec('BEGIN IMMEDIATE');
+  try { const value = action(); db.exec('COMMIT'); return value; }
+  catch (error) { db.exec('ROLLBACK'); throw error; }
+}
