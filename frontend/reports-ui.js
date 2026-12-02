@@ -1,3 +1,5 @@
+import { renderPersonalAnalysis } from './personal-analysis.js';
+
 let team=null, selected=null;
 let personal=true;
 export function reset() {team=null;selected=null;personal=true;}
@@ -8,8 +10,8 @@ const heading=(title,description)=>`<div class="section-heading"><div><h1>${titl
 export async function renderView(view,context) {
   const {request,ui}=context; const e=ui.escape;
   personal=view==='mine';
+  if(personal) return renderPersonalAnalysis(context);
   if(selected) return detail(context);
-  if(personal){const {evaluations}=await request('/me/evaluations');return heading('Meu relatório','Seu histórico individual. Apenas você tem acesso a estes resultados.')+(evaluations.length?`<div class="report-list">${evaluations.map(a=>`<button class="report-list-item" data-portal="open-own" data-id="${a.id}"><span><strong>${e(a.data)}</strong><small>Avaliação ${a.id}${a.itens_faltantes?' · Resultado parcial':''}</small></span>${ui.icon('eye')}</button>`).join('')}</div>`:`<div class="empty-panel"><h2>Seu histórico começa aqui.</h2><p>Ainda não há avaliações vinculadas ao seu acesso. Quando uma coleta real for salva pelo Agente 1, ela aparecerá aqui.</p></div>`);}
   if(!team){const {teams}=await request('/rh/teams');return heading('Relatórios de equipes','Selecione uma equipe para consultar as análises por data.')+(teams.length?`<div class="report-list">${teams.map(t=>`<button class="report-list-item" data-portal="open-team" data-id="${t.id}" data-name="${e(t.nome)}"><span><strong>${e(t.nome)}${!t.ativa?' · Arquivada':''}</strong><small>${t.relatorios} relatórios disponíveis</small></span>${ui.icon('grid')}</button>`).join('')}</div>`:'<div class="empty-panel"><h2>Nenhuma equipe cadastrada.</h2><p>As equipes cadastradas pelo ADM aparecerão aqui.</p></div>');}
   const {reports}=await request(`/rh/teams/${team.id}/reports`);
   return `<button class="text-button report-back" data-portal="back-teams">Todas as equipes</button>${heading(e(team.name),'Análises organizadas pela semana de referência.')}<form id="portal-generate-team" class="report-controls"><label for="week-date">Uma data da semana desejada<input type="date" id="week-date" name="date" required value="${today()}"></label><button class="primary">Gerar análise semanal</button></form>${reports.length?`<div class="report-list">${reports.map(r=>`<button class="report-list-item" data-portal="open-team-report" data-id="${r.id}"><span><strong>${e(r.data)}</strong><small>${r.inicio?'Relatório semanal':'Relatório legado'}</small></span>${ui.icon('eye')}</button>`).join('')}</div>`:'<div class="empty-panel"><h2>Nenhuma análise nesta equipe.</h2><p>Selecione a semana e gere a análise quando houver pelo menos cinco participantes com avaliações datadas.</p></div>'}`;

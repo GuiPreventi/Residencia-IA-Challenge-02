@@ -1,0 +1,28 @@
+.personal-analysis .section-heading{margin-bottom:26px}
+.personal-analysis .section-heading p{margin-bottom:0;color:var(--muted);font-size:15px}
+.analysis-preview{display:flex;align-items:center;gap:16px;padding:16px 18px;margin-bottom:24px;background:#f0f3e9;border:1px solid var(--border);border-radius:10px}
+.analysis-preview .pill{flex-shrink:0;background:#fafbf6}
+.analysis-preview p{margin:0;color:#64705d;font-size:13px;line-height:1.7;max-width:78ch}
+.personal-analysis .analysis-export:disabled{opacity:.6;transform:none}
+.personal-analysis .analysis-toolbar{padding-top:0;border-top:0;align-items:center;margin-bottom:4px}
+.analysis-toolbar label{font-size:13px;margin-bottom:0;color:var(--muted)}
+.analysis-toolbar select{display:block;margin-top:9px;min-width:250px;color:#64705d;opacity:1;-webkit-text-fill-color:#64705d}
+.personal-analysis .analysis-identity{display:flex;flex-direction:column;gap:7px;align-items:flex-end;color:var(--muted);font-size:12px;min-width:0}
+.analysis-identity .public-id{font-size:12px;color:#64705d}
+.personal-analysis .metric{padding:26px 28px;min-width:0}
+.personal-analysis .metric>span:first-child{font-size:13px;margin-bottom:18px}
+.personal-analysis .metric>strong{font-size:42px}
+.personal-analysis .metric p{font-size:12px;margin-bottom:0}
+.personal-analysis .analytics-grid{grid-template-columns:minmax(0,1.55fr) minmax(0,1fr)}
+.personal-analysis .analytics-grid>.panel{min-width:0;padding:27px}
+.personal-analysis .panel h2{font-size:23px;line-height:1.25}
+.personal-analysis .panel p{font-size:13px;line-height:1.7;color:var(--muted)}
+.personal-analysis .chart{margin-top:30px}
+.personal-analysis .chart-caption{font-size:12px;line-height:1.7;color:var(--muted)}
+.personal-analysis .dimension>div:first-child{font-size:13px;gap:12px}
+.personal-analysis .dimension strong{font-size:14px;white-space:nowrap}
+.personal-analysis .dimension small{font-size:11px}
+.personal-analysis .privacy-banner strong{font-size:14px}
+.personal-analysis .privacy-banner p{font-size:13px;line-height:1.7}
+@media(max-width:1100px){.personal-analysis .analytics-grid{grid-template-columns:minmax(0,1fr)}.personal-analysis .analysis-evolution .chart>svg{height:210px}.personal-analysis .analysis-evolution .chart-y{height:208px}.analysis-preview{align-items:flex-start}}
+@media(max-width:700px){.analysis-preview{flex-direction:column;gap:11px}.personal-analysis .analysis-toolbar{align-items:stretch;flex-direction:column;gap:17px}.analysis-toolbar select{min-width:0}.personal-analysis .analysis-identity{align-items:flex-start}.personal-analysis .metric{padding:22px 18px}.personal-analysis .metric>strong{font-size:36px}.personal-analysis .metric>span:first-child{font-size:12px}.personal-analysis .analytics-grid>.panel{padding:23px 19px}.personal-analysis .panel h2{font-size:22px}}
