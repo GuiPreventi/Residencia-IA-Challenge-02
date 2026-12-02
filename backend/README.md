@@ -41,6 +41,12 @@ Copie `.env.example` para `.env` na raiz. Preencha `SMTP_USER`, `SMTP_PASSWORD`,
 
 Fontes: [SMTP do Gmail](https://developers.google.com/workspace/gmail/imap/imap-smtp), [senhas de aplicativo](https://support.google.com/accounts/answer/185833).
 
+A senha de aplicativo do Gmail pode ser colada com os espaços entre os grupos; o envio remove esses separadores automaticamente, sem alterar o `.env`. Senhas de outros provedores são preservadas. Reinicie o comando `npm.cmd run dev` depois de editar o `.env`.
+
+Para testar a conexão TLS e a autenticação sem enviar mensagens nem criar usuários, execute `npm.cmd run mail:check` em um PowerShell normal na raiz do projeto. O resultado diferencia configuração ausente, autenticação recusada, DNS e falha de conexão sem exibir senhas. Se falhar apenas no ambiente Codex, repita no terminal normal antes de concluir que há bloqueio na rede. O teste não confirma entrega na caixa de entrada; o Gmail ainda precisa aceitar a mensagem no cadastro.
+
+Durante o cadastro, o formulário mostra que está enviando. Em caso de falha, o aviso aparece junto aos botões com o motivo e a conta inativa é removida. Gere outra senha antes de repetir. Sucesso limpa o formulário somente depois da aceitação pelo servidor SMTP.
+
 ## Mudanças no SQLite
 
 As migrações aditivas são executadas na inicialização:

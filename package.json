@@ -9,6 +9,7 @@
     "check": "npm --prefix frontend run check && node --check backend/api.mjs && node --check backend/reports.mjs && node --check backend/run-all.mjs",
     "test": "node --test backend/tests/*.test.mjs",
     "seed": "node backend/seed.mjs",
+    "mail:check": "node backend/check-mail.mjs",
     "graphs": "node backend/graphs.mjs",
     "index-rag": "node backend/index-rag.mjs"
   },

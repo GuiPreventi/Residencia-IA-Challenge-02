@@ -1,6 +1,6 @@
 import { decrypt, encrypt, hashPassword, verifyPassword, loginIndex, normalizeEmail, randomToken, randomPassword, digestToken, randomPublicId } from './security.mjs';
 import { openDatabase, transaction } from './database.mjs';
-import { mailConfigured, sendCredentials } from './mail.mjs';
+import { mailConfigured, sendCredentials, mailFailure } from './mail.mjs';
 import { redactEmails } from './privacy.mjs';
 
 export class ApiError extends Error {
@@ -119,7 +119,12 @@ export function createApi({ db = openDatabase(), deliver = sendCredentials, repo
           const publicId = randomPublicId();
           const result = db.prepare('INSERT INTO Usuario(Login,LoginHash,Senha,IsADM,IsRH,IdEquipe,PublicId,Ativo,TrocarSenha) VALUES (?,?,?,?,?,?,?,0,1)').run(encrypt(draft.email),loginIndex(draft.email),hashed,adm,rh,team,publicId);
           try { await deliver(draft.email,draft.password); }
-          catch { db.prepare('DELETE FROM Usuario WHERE IdUsuario=? AND Ativo=0').run(result.lastInsertRowid); fail(502, 'Não foi possível enviar o e-mail. O cadastro não foi concluído. Confira a configuração SMTP.'); }
+          catch (error) {
+            db.prepare('DELETE FROM Usuario WHERE IdUsuario=? AND Ativo=0').run(result.lastInsertRowid);
+            const failure = mailFailure(error);
+            console.error('SMTP:', failure.code);
+            fail(502, `${failure.message} O cadastro não foi concluído. Gere uma nova senha para tentar novamente.`);
+          }
           db.prepare('UPDATE Usuario SET Ativo=1 WHERE IdUsuario=?').run(result.lastInsertRowid); drafts.delete(data.draft);
           json(res, 201, { ok: true, publicId, message: 'Usuário cadastrado com sucesso.' }); return true;
         }
