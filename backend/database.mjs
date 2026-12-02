@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import { dbPath } from './config.mjs';
-import { encrypt, loginIndex, migrateLegacyPassword } from './security.mjs';
+import { encrypt, loginIndex, migrateLegacyPassword, randomPublicId } from './security.mjs';
 
 export function openDatabase(filename = dbPath) {
   fs.mkdirSync(path.dirname(filename), { recursive: true });
@@ -16,6 +16,7 @@ export function openDatabase(filename = dbPath) {
   add('Usuario', 'LoginHash', 'TEXT');
   add('Usuario', 'Ativo', 'INTEGER NOT NULL DEFAULT 1');
   add('Usuario', 'TrocarSenha', 'INTEGER NOT NULL DEFAULT 1');
+  add('Usuario', 'PublicId', 'TEXT');
   add('Equipe', 'Ativa', 'INTEGER NOT NULL DEFAULT 1');
   add('Avaliacao', 'ItensFaltantes', 'INTEGER NOT NULL DEFAULT 0');
   add('Avaliacao', 'IdEquipeColeta', 'INTEGER REFERENCES Equipe(IdEquipe) ON DELETE SET NULL');
@@ -32,6 +33,15 @@ export function openDatabase(filename = dbPath) {
       CHECK ((IdRelatorio IS NOT NULL) != (IdAvaliacao IS NOT NULL))
     );
     CREATE UNIQUE INDEX IF NOT EXISTS UsuarioLoginHash ON Usuario(LoginHash);
+    CREATE UNIQUE INDEX IF NOT EXISTS UsuarioPublicId ON Usuario(PublicId);
+    CREATE TRIGGER IF NOT EXISTS UsuarioPublicIdInsert AFTER INSERT ON Usuario
+      WHEN NEW.PublicId IS NULL BEGIN
+      UPDATE Usuario SET PublicId='NKS-' || upper(hex(randomblob(16))) WHERE IdUsuario=NEW.IdUsuario;
+    END;
+    CREATE TRIGGER IF NOT EXISTS UsuarioPublicIdImmutable BEFORE UPDATE OF PublicId ON Usuario
+      WHEN OLD.PublicId IS NOT NULL AND NEW.PublicId IS NOT OLD.PublicId BEGIN
+      SELECT RAISE(ABORT, 'O identificador publico e permanente.');
+    END;
     CREATE INDEX IF NOT EXISTS AvaliacaoEquipeData ON Avaliacao(IdEquipeColeta,Data);
     CREATE INDEX IF NOT EXISTS AvaliacaoUsuarioData ON Avaliacao(IdUsuario,Data);
     CREATE INDEX IF NOT EXISTS RelatorioEquipeData ON RelatorioEquipe(IdEquipe,DataRelatorio);
@@ -40,6 +50,11 @@ export function openDatabase(filename = dbPath) {
       UPDATE Avaliacao SET IdEquipeColeta=(SELECT IdEquipe FROM Usuario WHERE IdUsuario=NEW.IdUsuario) WHERE IdAvaliacao=NEW.IdAvaliacao;
     END;
   `);
+  transaction(db, () => {
+    for (const user of db.prepare('SELECT IdUsuario FROM Usuario WHERE PublicId IS NULL').all()) {
+      db.prepare('UPDATE Usuario SET PublicId=? WHERE IdUsuario=?').run(randomPublicId(),user.IdUsuario);
+    }
+  });
   if (!db.prepare('SELECT 1 FROM WebMigracao WHERE Nome=?').get('equipe-coleta-v1')) {
     db.exec(`UPDATE Avaliacao SET IdEquipeColeta=(SELECT IdEquipe FROM Usuario WHERE Usuario.IdUsuario=Avaliacao.IdUsuario) WHERE IdEquipeColeta IS NULL`);
     db.prepare('INSERT INTO WebMigracao(Nome) VALUES (?)').run('equipe-coleta-v1');

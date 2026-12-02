@@ -12,6 +12,16 @@ Node serve a API e o front no mesmo endereço. O banco é SQLite com o schema fo
 
 Não há cadastro público. ADM e RH são perfis separados. As permissões são verificadas no servidor, inclusive nos downloads. O último ADM ativo não pode ser desativado. Equipes excluídas são arquivadas e os membros ficam sem equipe; relatórios históricos são preservados. Usuários excluídos pela administração são desativados e suas sessões revogadas.
 
+### Identificação por ID público
+
+Após o login, todas as contas aparecem somente pelo `PublicId`, como `NKS-` seguido de 32 caracteres hexadecimais. É um identificador aleatório e permanente, sem derivação do e-mail ou do número sequencial interno. Contas já existentes recebem um ID automaticamente na migração. As contas novas o recebem no cadastro; a alocação em equipes e a edição administrativa usam esse ID.
+
+Login, sessão e listagem administrativa não devolvem e-mail, senha, hash ou ID sequencial de usuário. O e-mail é digitado somente no login e no formulário de criação de acesso. A senha aleatória fica no servidor e é enviada ao destinatário; o ADM recebe apenas a confirmação de geração, sem visualizar a senha. Os dados do formulário são limpos após o cadastro concluído.
+
+O próprio usuário vê seu ID no perfil e no relatório individual. O RH vê uma lista de IDs de quem participou do ciclo, junto dos indicadores agregados, sem associação entre um ID e scores ou análises individuais. Essa lista é congelada no snapshot, inclusive nas exportações HTML/PDF. Relatórios anteriores sem essa lista informam a ausência; os IDs atuais da equipe não são usados para reconstruir participantes históricos.
+
+O ID é um pseudônimo. A associação com a credencial continua no banco protegido por acesso e criptografia; não se trata de anonimização irreversível. Textos de relatórios antigos também passam por projeção dos campos permitidos e ocultação de e-mails antes de serem enviados à interface ou exportados.
+
 ## Proteção de acesso
 
 - Senha aleatória com 18 bytes de aleatoriedade criptográfica. O rascunho é vinculado ao ADM e ao e-mail, expira em cinco minutos e não aceita senha arbitrária enviada pelo cliente.
@@ -35,6 +45,7 @@ As migrações aditivas são executadas na inicialização:
 
 - `Usuario.IsADM`: separa administração de RH.
 - `Usuario.LoginHash`: permite buscar o e-mail cifrado.
+- `Usuario.PublicId`, índice único e triggers: identificador público persistente para cada conta, incluindo as legadas, sem revelar e-mail ou chave sequencial. O trigger de imutabilidade impede alterações após a atribuição.
 - `Usuario.Ativo` e `TrocarSenha`: desativação e troca da senha temporária.
 - `Equipe.Ativa`: arquivamento sem apagar o histórico.
 - `Avaliacao.ItensFaltantes`: garante a coluna já prevista pelo módulo fornecido.
@@ -53,7 +64,7 @@ O backend chama a API real `POST /graficos/evolucao-score` antes do Agente 2. O 
 
 `bridge.py` usa o Agente 2 e o RAG consultados no GitHub. É necessário Ollama, o modelo do projeto e a base `BancoDados` indexada. `AGENT_WORKDIR` aponta para a pasta que contém essa base. Instale as dependências do RAG com `.venv/Scripts/python.exe -m pip install -r backend/requirements-rag.txt`. Sem referências relevantes, a geração retorna erro explícito.
 
-PDF e HTML usam os templates originais Jinja2/WeasyPrint. O RH recebe somente os blocos 0 e 1, sem os blocos individuais. O usuário recebe o modelo individual apenas com seus dados. Relatórios legados sem snapshot não são expostos como relatórios semanais seguros; a interface informa a limitação.
+PDF e HTML usam os templates originais Jinja2/WeasyPrint. O RH recebe somente os blocos 0 e 1, acrescidos da lista de IDs, sem os blocos individuais. O usuário recebe o modelo individual apenas com seus dados e ID público. Relatórios legados sem snapshot não são expostos como relatórios semanais seguros; a interface informa a limitação.
 
 No Windows, as DLLs do PDF podem ser instaladas com `.venv/Scripts/python.exe backend/upstream/instalar_bibliotecas_pdf.py`, o instalador existente no repositório. Os arquivos ficam no diretório local ignorado pelo Git. Não é necessária instalação global.
 

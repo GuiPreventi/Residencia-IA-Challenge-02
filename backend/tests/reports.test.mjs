@@ -22,6 +22,23 @@ test('ADM e usuário não acessam equipes do RH, inclusive por URL direta',async
 test('Todos têm acesso apenas ao próprio histórico, sem IDOR',async()=>{for(const role of ['adm','rh','pessoa'])assert.equal((await call(role,'/me/evaluations')).status,200);const own=await call('pessoa','/me/evaluations');assert.equal(own.data.evaluations.length,1);const ownId=own.data.evaluations[0].id;assert.equal((await call('pessoa','/me/evaluations/'+ownId)).status,200);assert.equal((await call('rh','/me/evaluations/'+ownId)).status,404);assert.equal((await call('pessoa','/me/evaluations/1/pdf')).status,404);});
 test('Relatório semanal usa uma avaliação por membro, chama gráfico antes do agente e congela o resultado',async()=>{const generated=await call('rh','/rh/teams/1/reports','POST',{date:'2026-11-24'});assert.equal(generated.status,201);assert.equal(chartCalls.length,1);assert.equal(agentCalls.length,1);const result=await call('rh','/rh/reports/'+generated.data.id);assert.equal(result.data.report.grupo.score_geral,3);assert.equal(result.data.report.grupo.participantes,5);assert.equal(result.data.report.inicio,'2026-11-23');assert.ok(!('membros' in result.data.report));assert.ok(!JSON.stringify(result.data).includes('membro0@'));db.prepare("UPDATE Avaliacao SET ScoreGeral=5 WHERE Data='2026-11-24'").run();assert.equal((await call('rh','/rh/reports/'+generated.data.id)).data.report.grupo.score_geral,3);assert.equal((await call('rh','/rh/teams/1/reports','POST',{date:'2026-11-25'})).status,409);assert.equal((await call('rh','/rh/teams/1/reports')).data.reports.length,1);});
 test('Quórum é semanal e não reaproveita participantes de outras semanas',async()=>{assert.equal((await call('rh','/rh/teams/1/reports','POST',{date:'2026-12-08'})).status,409);});
+test('RH recebe somente IDs dos cinco participantes, sem ligação a resultados individuais',async()=>{
+  const {data}=await call('rh','/rh/reports/1');
+  const ids=data.report.grupo.ids_participantes;
+  assert.equal(ids.length,5);assert.equal(new Set(ids).size,5);
+  for(const identifier of ids)assert.match(identifier,/^NKS-[A-F0-9]{32}$/);
+  const registered=db.prepare('SELECT PublicId FROM Usuario WHERE IdEquipe=1 ORDER BY PublicId').all().map(u=>u.PublicId);
+  assert.deepEqual(ids,registered);
+  assert.ok(!Object.hasOwn(data.report,'membros'));
+  assert.ok(!Object.hasOwn(data.report,'usuarios'));
+  assert.ok(!JSON.stringify(data).includes('@'));
+  assert.ok(!Object.hasOwn(agentCalls[0].dados,'ids_participantes'));
+});
 test('Falha da API de gráficos impede salvar análise incompleta',async()=>{failChart=true;assert.equal((await call('rh','/rh/teams/1/reports','POST',{date:'2026-12-01'})).status,503);assert.equal(db.prepare('SELECT COUNT(*) AS n FROM RelatorioEquipe').get().n,1);failChart=false;});
 test('Transferir usuário não muda a equipe das avaliações já coletadas',async()=>{db.prepare('UPDATE Usuario SET IdEquipe=NULL WHERE IdUsuario=4').run();assert.equal(db.prepare('SELECT IdEquipeColeta FROM Avaliacao WHERE IdUsuario=4 LIMIT 1').get().IdEquipeColeta,1);});
+test('A lista de IDs permanece congelada mesmo após transferir um participante',async()=>{
+  const transferred=db.prepare('SELECT PublicId FROM Usuario WHERE IdUsuario=4').get().PublicId;
+  const {data}=await call('rh','/rh/reports/1');
+  assert.ok(data.report.grupo.ids_participantes.includes(transferred));
+});
 test('Análise individual envia exclusivamente a avaliação do dono ao agente',async()=>{const a=(await call('pessoa','/me/evaluations')).data.evaluations[0];assert.equal((await call('pessoa',`/me/evaluations/${a.id}/generate`,'POST',{})).status,200);const last=agentCalls.at(-1);assert.equal(last.individual,true);assert.ok(!('membros' in last.dados));assert.equal(last.dados.id_avaliacao,a.id);assert.equal((await call('adm',`/me/evaluations/${a.id}/generate`,'POST',{})).status,404);});

@@ -2,6 +2,7 @@ import { ApiError, fail, id, json } from './api.mjs';
 import { decrypt, encrypt } from './security.mjs';
 import { transaction } from './database.mjs';
 import { chart, pythonBridge } from './integrations.mjs';
+import { personalSnapshot, teamSnapshot, redactEmails } from './privacy.mjs';
 
 const parse = (value,fallback={}) => value ? JSON.parse(value) : fallback;
 const mean = values => values.length ? values.reduce((a,b)=>a+b,0)/values.length : null;
@@ -15,13 +16,13 @@ function week(value) {
 function ownData(db,user,evaluation) {
   const a=db.prepare('SELECT a.*,e.NomeEquipe FROM Avaliacao a LEFT JOIN Equipe e ON e.IdEquipe=a.IdEquipeColeta WHERE a.IdAvaliacao=? AND a.IdUsuario=?').get(id(evaluation),user.IdUsuario);
   if(!a)fail(404,'Avaliação não encontrada.');
-  return {id_avaliacao:a.IdAvaliacao,identificador:`Usuário ${user.IdUsuario}`,equipe:a.NomeEquipe,periodo:a.Data,score_geral:a.ScoreGeral,itens_faltantes:a.ItensFaltantes,
+  return redactEmails({id_avaliacao:a.IdAvaliacao,identificador:user.PublicId,equipe:a.NomeEquipe,periodo:a.Data,score_geral:a.ScoreGeral,itens_faltantes:a.ItensFaltantes,
     pilares:pillars(parse(a.ScorePilaresJSON),parse(a.MargemErroPilaresJSON)),
     historico:db.prepare('SELECT Data AS data,ScoreGeral AS score_geral FROM Avaliacao WHERE IdUsuario=? AND IdAvaliacao<=? ORDER BY Data,IdAvaliacao').all(user.IdUsuario,a.IdAvaliacao),
-    respostas:db.prepare('SELECT Pilar AS pilar,Pergunta AS pergunta,Nota AS nota FROM Respostas WHERE IdAvaliacao=? ORDER BY IdRespostas').all(a.IdAvaliacao)};
+    respostas:db.prepare('SELECT Pilar AS pilar,Pergunta AS pergunta,Nota AS nota FROM Respostas WHERE IdAvaliacao=? ORDER BY IdRespostas').all(a.IdAvaliacao)});
 }
 function aggregate(db,team,period) {
-  const rows=db.prepare(`SELECT a.* FROM Avaliacao a JOIN Usuario u ON u.IdUsuario=a.IdUsuario
+  const rows=db.prepare(`SELECT a.*,u.PublicId FROM Avaliacao a JOIN Usuario u ON u.IdUsuario=a.IdUsuario
     WHERE a.IdEquipeColeta=? AND length(a.Data)>=10 AND substr(a.Data,1,10)>=? AND substr(a.Data,1,10)<?
     AND u.IsRH=0 AND u.IsADM=0 ORDER BY a.Data DESC,a.IdAvaliacao DESC`).all(team,period.start,period.end);
   const latest=new Map();for(const row of rows)if(!latest.has(row.IdUsuario))latest.set(row.IdUsuario,row);
@@ -31,7 +32,7 @@ function aggregate(db,team,period) {
   for(const name of names){const scores=valid.map(r=>parse(r.ScorePilaresJSON)[name]).map(v=>typeof v==='object'?v?.score:v).filter(Number.isFinite);result[name]={score:mean(scores),margem_erro:sem(scores)};}
   const history=db.prepare('SELECT DataRelatorio AS data,ScoreGeral AS score_geral FROM RelatorioEquipe r JOIN RelatorioSnapshot s ON s.IdRelatorio=r.IdRelatorio WHERE r.IdEquipe=? AND r.DataRelatorio<? ORDER BY r.DataRelatorio,r.IdRelatorio').all(team,period.start);
   history.push({data:period.start,score_geral:mean(values)});
-  return {nome:db.prepare('SELECT NomeEquipe FROM Equipe WHERE IdEquipe=?').get(team).NomeEquipe,score_geral:mean(values),margem_erro:sem(values),pilares:result,historico:history,participantes:valid.length};
+  return {nome:db.prepare('SELECT NomeEquipe FROM Equipe WHERE IdEquipe=?').get(team).NomeEquipe,score_geral:mean(values),margem_erro:sem(values),pilares:result,historico:history,participantes:valid.length,ids_participantes:valid.map(r=>r.PublicId).sort()};
 }
 
 export function createReports({ getChart=chart, bridge=pythonBridge }={}) {
@@ -41,7 +42,7 @@ export function createReports({ getChart=chart, bridge=pythonBridge }={}) {
     const r=db.prepare('SELECT r.*,s.Payload FROM RelatorioEquipe r LEFT JOIN RelatorioSnapshot s ON s.IdRelatorio=r.IdRelatorio WHERE r.IdRelatorio=?').get(id(key));
     if(!r)fail(404,'Relatório não encontrado.');
     if(!r.Payload)fail(409,'Este relatório legado ainda não possui snapshot de participantes e exportação segura. Gere um relatório semanal com as avaliações datadas.');
-    return parse(decrypt(r.Payload));
+    return teamSnapshot(parse(decrypt(r.Payload)));
   }
   async function download(res,snapshot,individual,format) {
     const {html}=await bridge({operation:'render',snapshot,individual});
@@ -64,11 +65,12 @@ export function createReports({ getChart=chart, bridge=pythonBridge }={}) {
             if(db.prepare('SELECT 1 FROM RelatorioEquipe WHERE IdEquipe=? AND DataRelatorio=?').get(team,period.start))fail(409,'Já existe um relatório para esta semana.');
             const grupo=aggregate(db,team,period);
             const grafico_b64=await getChart(grupo.historico,false);
-            const result=await bridge({operation:'analyze',dados:grupo,grafico_b64,individual:false});
-            const snapshot={grupo,analise:result.analise,fontes:result.fontes,grafico_b64,inicio:period.start,fim:period.end,geradoEm:new Date().toISOString()};
+            const {ids_participantes,...analysisData}=grupo;
+            const result=await bridge({operation:'analyze',dados:redactEmails(analysisData),grafico_b64,individual:false});
+            const snapshot=teamSnapshot({grupo,analise:result.analise,fontes:result.fontes,grafico_b64,inicio:period.start,fim:period.end,geradoEm:new Date().toISOString()});
             return transaction(db,()=>{
               if(db.prepare('SELECT 1 FROM RelatorioEquipe WHERE IdEquipe=? AND DataRelatorio=?').get(team,period.start))fail(409,'Já existe um relatório para esta semana.');
-              const r=db.prepare('INSERT INTO RelatorioEquipe(IdEquipe,DataRelatorio,ScoreGeral,MargemErroGeral,ScorePilaresJSON,MargemErroPilaresJSON,AnaliseAgente,ConclusaoAgente) VALUES (?,?,?,?,?,?,?,?)').run(team,period.start,grupo.score_geral,grupo.margem_erro,JSON.stringify(Object.fromEntries(Object.entries(grupo.pilares).map(([k,v])=>[k,v.score]))),JSON.stringify(Object.fromEntries(Object.entries(grupo.pilares).map(([k,v])=>[k,v.margem_erro]))),JSON.stringify(result.analise),result.analise.conclusao_grupo??null);
+              const r=db.prepare('INSERT INTO RelatorioEquipe(IdEquipe,DataRelatorio,ScoreGeral,MargemErroGeral,ScorePilaresJSON,MargemErroPilaresJSON,AnaliseAgente,ConclusaoAgente) VALUES (?,?,?,?,?,?,?,?)').run(team,period.start,grupo.score_geral,grupo.margem_erro,JSON.stringify(Object.fromEntries(Object.entries(grupo.pilares).map(([k,v])=>[k,v.score]))),JSON.stringify(Object.fromEntries(Object.entries(grupo.pilares).map(([k,v])=>[k,v.margem_erro]))),JSON.stringify(snapshot.analise),snapshot.analise?.conclusao_grupo??null);
               db.prepare('INSERT INTO RelatorioSnapshot(IdRelatorio,InicioSemana,FimSemana,Payload) VALUES (?,?,?,?)').run(r.lastInsertRowid,period.start,period.end,encrypt(JSON.stringify(snapshot)));return {id:Number(r.lastInsertRowid)};
             });
           });json(res,201,value);return true;
@@ -79,9 +81,9 @@ export function createReports({ getChart=chart, bridge=pythonBridge }={}) {
     }
     if(p==='/api/me/evaluations'&&method==='GET'){json(res,200,{evaluations:db.prepare('SELECT IdAvaliacao AS id,Data AS data,ItensFaltantes AS itens_faltantes FROM Avaliacao WHERE IdUsuario=? ORDER BY Data DESC,IdAvaliacao DESC').all(user.IdUsuario)});return true;}
     const mine=p.match(/^\/api\/me\/evaluations\/(\d+)(?:\/(generate|pdf|html))?$/);
-    if(mine){const dados=ownData(db,user,mine[1]);const saved=db.prepare('SELECT Payload FROM RelatorioSnapshot WHERE IdAvaliacao=?').get(dados.id_avaliacao);let snapshot=saved?parse(decrypt(saved.Payload)):{dados,analise:null,fontes:[],grafico_b64:null};
+    if(mine){const dados=ownData(db,user,mine[1]);const saved=db.prepare('SELECT Payload FROM RelatorioSnapshot WHERE IdAvaliacao=?').get(dados.id_avaliacao);let snapshot=personalSnapshot(saved?parse(decrypt(saved.Payload)):{dados,analise:null,fontes:[],grafico_b64:null},user.PublicId);
       if(mine[2]==='generate'&&method==='POST'){
-        snapshot=await generate('own:'+dados.id_avaliacao,async()=>{const grafico_b64=await getChart(dados.historico,true);const result=await bridge({operation:'analyze',dados,grafico_b64,individual:true});const value={dados,analise:result.analise,fontes:result.fontes,grafico_b64,geradoEm:new Date().toISOString()};db.prepare('INSERT INTO RelatorioSnapshot(IdAvaliacao,Payload) VALUES (?,?) ON CONFLICT(IdAvaliacao) DO UPDATE SET Payload=excluded.Payload').run(dados.id_avaliacao,encrypt(JSON.stringify(value)));return value;});json(res,200,{report:snapshot});return true;
+        snapshot=await generate('own:'+dados.id_avaliacao,async()=>{const grafico_b64=await getChart(dados.historico,true);const result=await bridge({operation:'analyze',dados,grafico_b64,individual:true});const value=personalSnapshot({dados,analise:result.analise,fontes:result.fontes,grafico_b64,geradoEm:new Date().toISOString()},user.PublicId);db.prepare('INSERT INTO RelatorioSnapshot(IdAvaliacao,Payload) VALUES (?,?) ON CONFLICT(IdAvaliacao) DO UPDATE SET Payload=excluded.Payload').run(dados.id_avaliacao,encrypt(JSON.stringify(value)));return value;});json(res,200,{report:snapshot});return true;
       }
       if(method==='GET'){if(['pdf','html'].includes(mine[2]))await download(res,snapshot,true,mine[2]);else if(!mine[2])json(res,200,{report:snapshot});else return false;return true;}
     }

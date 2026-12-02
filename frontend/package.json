@@ -6,6 +6,6 @@
   "scripts": {
     "dev": "node ../backend/run-all.mjs --dev",
     "start": "node ../backend/run-all.mjs",
-    "check": "node --check app.js && node --check server.mjs && node --check live-reload.js && node --check story-motion.js && node --check tree-art.js && node --check portal.js && node --check reports-ui.js"
+    "check": "node --check app.js && node --check server.mjs && node --check live-reload.js && node --check story-motion.js && node --check tree-art.js && node --check portal.js && node --check reports-ui.js && node --check login-controller.js"
   }
 }

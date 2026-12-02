@@ -111,6 +111,14 @@
         <p class="vazio">Análise do Agente 2 indisponível.</p>
     {% endif %}
 
+    <h3>Participantes deste ciclo</h3>
+    <p>Os participantes são representados apenas por IDs. Os resultados deste documento são coletivos.</p>
+    {% if grupo.ids_participantes %}
+        <ul>{% for identificador in grupo.ids_participantes %}<li>{{ identificador }}</li>{% endfor %}</ul>
+    {% else %}
+        <p class="vazio">Os IDs não foram registrados neste relatório anterior.</p>
+    {% endif %}
+
     <!-- BLOCO 2: FOCO INDIVIDUAL -->
     <div class="page-break"></div>
     <h2>Bloco 2 — Visão Individual (Indicativo Exploratório)</h2>

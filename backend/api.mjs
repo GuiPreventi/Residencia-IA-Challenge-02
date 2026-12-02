@@ -1,6 +1,7 @@
-import { decrypt, encrypt, hashPassword, verifyPassword, loginIndex, normalizeEmail, randomToken, randomPassword, digestToken } from './security.mjs';
+import { encrypt, hashPassword, verifyPassword, loginIndex, normalizeEmail, randomToken, randomPassword, digestToken, randomPublicId } from './security.mjs';
 import { openDatabase, transaction } from './database.mjs';
 import { mailConfigured, sendCredentials } from './mail.mjs';
+import { redactEmails } from './privacy.mjs';
 
 export class ApiError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -8,7 +9,7 @@ export class ApiError extends Error {
 export const fail = (status, message) => { throw new ApiError(status, message); };
 export function json(res, status, body) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
-  res.end(JSON.stringify(body));
+  res.end(JSON.stringify(redactEmails(body)));
 }
 async function body(req) {
   if (!String(req.headers['content-type']).startsWith('application/json')) fail(415, 'Envie dados no formato JSON.');
@@ -20,7 +21,7 @@ async function body(req) {
 export const id = value => { const n = Number(value); if (!Number.isSafeInteger(n) || n < 1) fail(400, 'Identificador inválido.'); return n; };
 const text = (value, max = 120) => { if (typeof value !== 'string' || !value.trim() || value.length > max) fail(400, 'Preencha os campos corretamente.'); return value.trim(); };
 const flag = value => { if (![0, 1, false, true].includes(value)) fail(400, 'Permissão inválida.'); return Number(value); };
-export const publicUser = u => ({ id: u.IdUsuario, email: decrypt(u.Login), isRH: u.IsRH === 1, isADM: u.IsADM === 1, teamId: u.IdEquipe, mustChangePassword: u.TrocarSenha === 1 });
+export const publicUser = u => ({ id: u.PublicId, publicId: u.PublicId, isRH: u.IsRH === 1, isADM: u.IsADM === 1, teamId: u.IdEquipe, mustChangePassword: u.TrocarSenha === 1 });
 
 export function createApi({ db = openDatabase(), deliver = sendCredentials, reports } = {}) {
   const drafts = new Map();
@@ -97,7 +98,7 @@ export function createApi({ db = openDatabase(), deliver = sendCredentials, repo
           for (const [k,v] of drafts) if (v.until < Date.now() || v.actor === user.IdUsuario) drafts.delete(k);
           const password = randomPassword(), draft = randomToken();
           drafts.set(draft, { actor: user.IdUsuario, email, password, until: Date.now()+300000 });
-          json(res, 200, { draft, password }); return true;
+          json(res, 200, { draft, generated: true }); return true;
         }
         if (p === '/api/admin/users' && method === 'POST') {
           const data = await body(req), draft = drafts.get(data.draft);
@@ -107,15 +108,16 @@ export function createApi({ db = openDatabase(), deliver = sendCredentials, repo
           drafts.delete(data.draft);
           const hashed = await hashPassword(draft.password);
           // Reserve the email while SMTP is running; an inactive reservation cannot log in.
-          const result = db.prepare('INSERT INTO Usuario(Login,LoginHash,Senha,IsADM,IsRH,IdEquipe,Ativo,TrocarSenha) VALUES (?,?,?,?,?,?,0,1)').run(encrypt(draft.email),loginIndex(draft.email),hashed,adm,rh,team);
+          const publicId = randomPublicId();
+          const result = db.prepare('INSERT INTO Usuario(Login,LoginHash,Senha,IsADM,IsRH,IdEquipe,PublicId,Ativo,TrocarSenha) VALUES (?,?,?,?,?,?,?,0,1)').run(encrypt(draft.email),loginIndex(draft.email),hashed,adm,rh,team,publicId);
           try { await deliver(draft.email,draft.password); }
           catch { db.prepare('DELETE FROM Usuario WHERE IdUsuario=? AND Ativo=0').run(result.lastInsertRowid); fail(502, 'Não foi possível enviar o e-mail. O cadastro não foi concluído. Confira a configuração SMTP.'); }
           db.prepare('UPDATE Usuario SET Ativo=1 WHERE IdUsuario=?').run(result.lastInsertRowid); drafts.delete(data.draft);
-          json(res, 201, { ok: true, message: 'Usuário cadastrado com sucesso.' }); return true;
+          json(res, 201, { ok: true, publicId, message: 'Usuário cadastrado com sucesso.' }); return true;
         }
-        const userRoute = p.match(/^\/api\/admin\/users\/(\d+)$/);
+        const userRoute = p.match(/^\/api\/admin\/users\/(NKS-[A-F0-9]{32})$/);
         if (userRoute && ['PUT','DELETE'].includes(method)) {
-          const target = db.prepare('SELECT * FROM Usuario WHERE IdUsuario=?').get(id(userRoute[1])); if (!target) fail(404, 'Usuário não encontrado.');
+          const target = db.prepare('SELECT * FROM Usuario WHERE PublicId=?').get(userRoute[1]); if (!target) fail(404, 'Usuário não encontrado.');
           if (method === 'DELETE') { keepAdmin(target,0,target.IsADM); transaction(db,()=>{db.prepare('UPDATE Usuario SET Ativo=0 WHERE IdUsuario=?').run(target.IdUsuario);db.prepare('DELETE FROM SessaoWeb WHERE IdUsuario=?').run(target.IdUsuario);}); }
           else { const data = await body(req); const [adm,rh] = roles(data); const active=flag(data.active); keepAdmin(target,active,adm); const team=teamExists(data.teamId??null);transaction(db,()=>{db.prepare('UPDATE Usuario SET IsADM=?,IsRH=?,IdEquipe=?,Ativo=? WHERE IdUsuario=?').run(adm,rh,team,active,target.IdUsuario);db.prepare('DELETE FROM SessaoWeb WHERE IdUsuario=?').run(target.IdUsuario);}); }
           json(res, 200, { ok: true }); return true;

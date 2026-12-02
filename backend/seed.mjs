@@ -1,5 +1,5 @@
 import { openDatabase, transaction } from './database.mjs';
-import { encrypt, loginIndex, hashPassword, randomPassword } from './security.mjs';
+import { encrypt, loginIndex, hashPassword, randomPassword, randomPublicId } from './security.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { runtimeDir } from './config.mjs';
@@ -8,7 +8,7 @@ const db = openDatabase(); const credentials = [];
 for (const [email,adm,rh] of [['adm@niksen.test',1,0],['rh@niksen.test',0,1],['usuario@niksen.test',0,0]]) {
   if (db.prepare('SELECT 1 FROM Usuario WHERE LoginHash=?').get(loginIndex(email))) continue;
   const password = randomPassword(), hash = await hashPassword(password);
-  transaction(db, () => db.prepare('INSERT INTO Usuario(Login,LoginHash,Senha,IsADM,IsRH,TrocarSenha) VALUES (?,?,?,?,?,0)').run(encrypt(email),loginIndex(email),hash,adm,rh));
+  transaction(db, () => db.prepare('INSERT INTO Usuario(Login,LoginHash,Senha,IsADM,IsRH,PublicId,TrocarSenha) VALUES (?,?,?,?,?,?,0)').run(encrypt(email),loginIndex(email),hash,adm,rh,randomPublicId()));
   credentials.push(`${email} | ${password}`);
 }
 db.close();

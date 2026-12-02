@@ -25,6 +25,7 @@ export const loginIndex = email => createHmac('sha256', indexKey).update(normali
 export const digestToken = token => createHash('sha256').update(token).digest('hex');
 export const randomToken = () => randomBytes(32).toString('base64url');
 export const randomPassword = () => randomBytes(18).toString('base64url');
+export const randomPublicId = () => `NKS-${randomBytes(16).toString('hex').toUpperCase()}`;
 export function encrypt(value) {
   const nonce = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', encryptionKey, nonce);

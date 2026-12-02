@@ -21,7 +21,20 @@ after(async()=>{await new Promise(r=>server.close(r));db.close();});
 async function call(role,path,method='GET',data,headers={}) { const s=sessions[role];const response=await fetch(base+'/api'+path,{method,headers:{'content-type':'application/json',cookie:s.cookie,'x-csrf-token':s.csrf,...headers},body:data?JSON.stringify(data):undefined});return {status:response.status,data:await response.json()}; }
 test('ADM, RH e usuário têm sessões reais; senha errada é rejeitada',async()=>{for(const role of Object.keys(sessions))assert.equal((await call(role,'/session')).status,200);const r=await fetch(base+'/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:'adm@empresa.test',password:'incorreta'})});assert.equal(r.status,401);});
 test('RH e usuário não podem administrar; CSRF e origem são conferidos',async()=>{assert.equal((await call('rh','/admin/users')).status,403);assert.equal((await call('pessoa','/admin/teams')).status,403);assert.equal((await call('adm','/admin/teams','POST',{nome:'Produto'},{'x-csrf-token':'errado'})).status,403);assert.equal((await call('adm','/admin/teams','POST',{nome:'Produto'},{origin:'https://externo.test'})).status,403);});
-test('CRUD de equipes e cadastro com senha gerada, sem aceitar senha arbitrária',async()=>{const t=await call('adm','/admin/teams','POST',{nome:'Produto'});assert.equal(t.status,201);assert.equal((await call('adm','/admin/teams/'+t.data.id,'PUT',{nome:'Design'})).status,200);assert.equal((await call('adm','/admin/users','POST',{email:'nova@empresa.test',password:'escolhida',isRH:0,isADM:0})).status,400);const generated=await call('adm','/admin/password','POST',{email:'nova@empresa.test'});assert.equal(generated.status,200);const created=await call('adm','/admin/users','POST',{email:'nova@empresa.test',draft:generated.data.draft,teamId:t.data.id,isRH:0,isADM:0});assert.equal(created.status,201);assert.equal(deliveries.length,1);const row=db.prepare('SELECT * FROM Usuario WHERE LoginHash=?').get(loginIndex('nova@empresa.test'));assert.notEqual(row.Login,'nova@empresa.test');assert.equal(decrypt(row.Login),'nova@empresa.test');assert.ok(row.Senha.startsWith('scrypt1:'));assert.ok(!row.Senha.includes(generated.data.password));assert.equal(row.TrocarSenha,1);assert.equal((await call('adm','/admin/teams/'+t.data.id,'DELETE',{})).status,200);assert.equal(db.prepare('SELECT IdEquipe FROM Usuario WHERE IdUsuario=?').get(row.IdUsuario).IdEquipe,null);});
+test('Sessões de todos os perfis e listagem ADM devolvem somente IDs públicos, sem credenciais',async()=>{
+  for(const role of ['adm','rh','pessoa']) {
+    const result=await call(role,'/session');
+    assert.match(result.data.user.publicId,/^NKS-[A-F0-9]{32}$/);
+    assert.equal(result.data.user.id,result.data.user.publicId);
+    assert.ok(!JSON.stringify(result.data).includes('@'));
+    for(const key of ['email','Login','Senha','LoginHash','IdUsuario'])assert.ok(!Object.hasOwn(result.data.user,key));
+  }
+  const result=await call('adm','/admin/users');
+  assert.equal(result.status,200);assert.ok(!JSON.stringify(result.data).includes('@'));
+  assert.equal(new Set(result.data.users.map(u=>u.publicId)).size,result.data.users.length);
+  for(const u of result.data.users)assert.match(u.id,/^NKS-[A-F0-9]{32}$/);
+});
+test('CRUD de equipes e cadastro com senha gerada, sem aceitar senha arbitrária',async()=>{const t=await call('adm','/admin/teams','POST',{nome:'Produto'});assert.equal(t.status,201);assert.equal((await call('adm','/admin/teams/'+t.data.id,'PUT',{nome:'Design'})).status,200);assert.equal((await call('adm','/admin/users','POST',{email:'nova@empresa.test',password:'escolhida',isRH:0,isADM:0})).status,400);const generated=await call('adm','/admin/password','POST',{email:'nova@empresa.test'});assert.equal(generated.status,200);const created=await call('adm','/admin/users','POST',{email:'nova@empresa.test',draft:generated.data.draft,teamId:t.data.id,isRH:0,isADM:0});assert.equal(created.status,201);assert.equal(deliveries.length,1);const row=db.prepare('SELECT * FROM Usuario WHERE LoginHash=?').get(loginIndex('nova@empresa.test'));assert.notEqual(row.Login,'nova@empresa.test');assert.equal(decrypt(row.Login),'nova@empresa.test');assert.ok(row.Senha.startsWith('scrypt1:'));assert.ok(!row.Senha.includes(deliveries[0][1]));assert.ok(!Object.hasOwn(generated.data,'password'));assert.match(created.data.publicId,/^NKS-[A-F0-9]{32}$/);assert.equal(row.TrocarSenha,1);assert.equal((await call('adm','/admin/teams/'+t.data.id,'DELETE',{})).status,200);assert.equal(db.prepare('SELECT IdEquipe FROM Usuario WHERE IdUsuario=?').get(row.IdUsuario).IdEquipe,null);});
 test('Falha no SMTP não cria usuário ativo nem informa sucesso',async()=>{rejectMail=true;const generated=await call('adm','/admin/password','POST',{email:'falha@empresa.test'});const response=await call('adm','/admin/users','POST',{email:'falha@empresa.test',draft:generated.data.draft,isRH:0,isADM:0});assert.equal(response.status,502);assert.equal(db.prepare('SELECT * FROM Usuario WHERE LoginHash=?').get(loginIndex('falha@empresa.test')),undefined);rejectMail=false;});
 test('Nova conta troca a senha antes de acessar dados; sessões antigas são revogadas',async()=>{
   const [email,temporary]=deliveries[0];
@@ -35,5 +48,13 @@ test('Nova conta troca a senha antes de acessar dados; sessões antigas são rev
   const again=await fetch(base+'/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email,password:'UmaSenhaNova-2026!'})});
   assert.equal((await again.json()).user.mustChangePassword,false);
 });
-test('Não é possível desativar o último ADM ou combinar ADM com RH',async()=>{const row=db.prepare('SELECT IdUsuario FROM Usuario WHERE IsADM=1').get();assert.equal((await call('adm','/admin/users/'+row.IdUsuario,'DELETE',{})).status,409);assert.equal((await call('adm','/admin/users/'+row.IdUsuario,'PUT',{active:1,isADM:1,isRH:1})).status,400);});
+test('Não é possível desativar o último ADM ou combinar ADM com RH',async()=>{const row=db.prepare('SELECT PublicId FROM Usuario WHERE IsADM=1').get();assert.equal((await call('adm','/admin/users/'+row.PublicId,'DELETE',{})).status,409);assert.equal((await call('adm','/admin/users/'+row.PublicId,'PUT',{active:1,isADM:1,isRH:1})).status,400);});
+test('ADM aloca membros usando o ID aleatório e não aceita a chave sequencial na URL',async()=>{
+  const target=db.prepare('SELECT IdUsuario,PublicId FROM Usuario WHERE LoginHash=?').get(loginIndex('nova@empresa.test'));
+  const team=await call('adm','/admin/teams','POST',{nome:'Equipe por ID'});
+  const payload={active:1,isADM:0,isRH:0,teamId:team.data.id};
+  assert.equal((await call('adm','/admin/users/'+target.PublicId,'PUT',payload)).status,200);
+  assert.equal(db.prepare('SELECT IdEquipe FROM Usuario WHERE IdUsuario=?').get(target.IdUsuario).IdEquipe,team.data.id);
+  assert.equal((await call('adm','/admin/users/'+target.IdUsuario,'PUT',payload)).status,404);
+});
 test('Logout invalida o token no servidor',async()=>{assert.equal((await call('pessoa','/logout','POST',{})).status,200);assert.equal((await call('pessoa','/session')).status,401);});
