@@ -21,13 +21,11 @@ npm.cmd run seed
 npm.cmd run dev
 ```
 
-O navegador abre no endereço do terminal. O servidor tenta a próxima porta se necessário. A recarga automática fica ativa no modo `dev`; use `-- --no-open` para iniciar sem abrir o navegador. `npm.cmd run dev` também funciona dentro de `frontend`.
+`npm.cmd run dev` inicia o sistema, a API de gráficos e o Ollama em um único terminal e abre o navegador. Serviços já disponíveis são reutilizados. Ctrl+C encerra apenas os processos que esse comando iniciou. Também funciona dentro de `frontend`.
 
-Em outro terminal, inicie a API de gráficos original:
+O servidor tenta a próxima porta se necessário. A recarga automática fica ativa no modo `dev`; use `-- --no-open` para iniciar sem abrir o navegador. Para iniciar apenas o servidor web, use `npm.cmd run dev:web`. A API também pode ser iniciada isoladamente com `npm.cmd run graphs`.
 
-```powershell
-npm.cmd run graphs
-```
+O comando não instala programas, baixa modelos ou refaz a base RAG automaticamente. Se faltarem Ollama, modelo ou índice, o terminal informa a pendência e mantém login e administração disponíveis.
 
 Para análises textuais reais, configure Ollama e a base RAG do grupo, conforme [documentação do backend](backend/README.md). Falhas são informadas; não são geradas análises fictícias.
 
