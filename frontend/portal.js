@@ -25,9 +25,26 @@ function closeDialog() { $('#modal').close(); }
 function dialog(title,body) { const m=$('#modal');m.innerHTML=`<button class="close icon-button" data-portal="close" aria-label="Fechar janela">×</button><h2 id="modal-title">${title}</h2>${body}`;m.showModal(); }
 export async function startPortal(data, utilities) {
   reportViews?.reset();
-  session=data.user;csrf=data.csrf;ui=utilities;view=session.mustChangePassword?'password':'mine';notice='';await render();
+  session=data.user;csrf=data.csrf;ui=utilities;view=session.mustChangePassword?'profile':'mine';notice='';await render();
 }
-function passwordView() { return `<div class="section-heading"><div><h1>Trocar senha</h1><p>${session.mustChangePassword?'Defina sua senha para continuar.':'Após salvar, entre novamente com sua nova senha.'}</p></div></div><form id="portal-password" class="panel account-form"><label for="old-password">Senha atual</label><input id="old-password" name="currentPassword" type="password" required autocomplete="current-password"><label for="new-password">Nova senha · mínimo de 12 caracteres</label><input id="new-password" name="password" type="password" required minlength="12" maxlength="256" autocomplete="new-password"><label for="confirm-password">Confirme a nova senha</label><input id="confirm-password" name="confirm" type="password" required autocomplete="new-password"><button class="primary">Salvar nova senha</button></form>`; }
+async function profileView() {
+  const {profile}=await request('/me/profile');
+  const e=ui.escape;
+  const role=profile.isADM?'ADM':profile.isRH?'RH':'Usuário padrão';
+  return `<div class="section-heading"><div><h1>Perfil</h1><p>Suas informações de acesso e a segurança da sua conta.</p></div></div>
+    ${profile.mustChangePassword?'<p class="portal-warning">Defina uma nova senha para acessar os demais recursos.</p>':''}
+    <div class="profile-layout">
+      <section class="panel account-summary"><div class="profile-identity"><span class="avatar large">${ui.icon('user')}</span><div><h2>Minha conta</h2><p>Estas informações são visíveis somente para você.</p></div></div>
+        <dl class="profile-details"><div><dt>E-mail de acesso</dt><dd class="profile-email">${e(profile.email)}</dd></div><div><dt>ID do participante</dt><dd><code class="public-id">${e(profile.publicId)}</code></dd></div><div><dt>Perfil de acesso</dt><dd>${role}</dd></div><div><dt>Equipe</dt><dd>${e(profile.teamName||'Sem equipe')}</dd></div></dl>
+        <p class="profile-privacy">Nas equipes e nos relatórios coletivos, sua identificação continua sendo apenas o ID.</p>
+      </section>
+      <section class="panel profile-security"><div class="welcome-mark">${ui.icon('lock')}</div><h2>Segurança da conta</h2><p>Você pode alterar sua senha por aqui. Depois de salvar, será necessário entrar novamente.</p>
+        <details class="password-disclosure" ${profile.mustChangePassword?'open':''}><summary>${profile.mustChangePassword?'Definir nova senha':'Alterar senha'}</summary>
+          <form id="portal-password" class="account-form"><label for="old-password">Senha atual</label><input id="old-password" name="currentPassword" type="password" required autocomplete="current-password"><label for="new-password">Nova senha · mínimo de 12 caracteres</label><input id="new-password" name="password" type="password" required minlength="12" maxlength="256" autocomplete="new-password"><label for="confirm-password">Confirme a nova senha</label><input id="confirm-password" name="confirm" type="password" required autocomplete="new-password"><button class="primary">Salvar nova senha</button></form>
+        </details>
+      </section>
+    </div>`;
+}
 async function adminView() {
   const [t,u]=await Promise.all([request('/admin/teams'),request('/admin/users')]);teams=t.teams;users=u.users;
   const e=ui.escape;
@@ -36,10 +53,10 @@ async function adminView() {
 function teamOptions(current) { return `<option value="">Sem equipe</option>`+teams.map(t=>`<option value="${t.id}" ${t.id===current?'selected':''}>${ui.escape(t.nome)}</option>`).join(''); }
 export async function render() {
   const app=$('#app');
-  const links=session.mustChangePassword?[['password','lock','Definir senha']]:[['mine','user','Meu relatório'],...(session.isADM?[['admin','grid','Usuários e equipes']]:[]),...(session.isRH&&!session.isADM?[['rh','grid','Relatórios de equipes']]:[]),['password','lock','Trocar senha']];
-  app.innerHTML=`<div class="workspace"><aside class="sidebar"><span class="brand-button">${ui.logo}</span><span class="workspace-label">Seu espaço Niksen</span><nav aria-label="Navegação principal">${links.map(([key,i,name])=>`<button class="nav-item ${key===view?'active':''}" data-portal="nav" data-view="${key}" ${key===view?'aria-current="page"':''}>${ui.icon(i)}<span>${name}</span></button>`).join('')}</nav><div class="sidebar-note">${ui.icon('shield')}<strong>Acesso protegido.</strong><p>${session.isADM?'Administração de usuários e equipes.':session.isRH?'Indicadores coletivos e seu relatório pessoal.':'Somente seus próprios resultados.'}</p></div><div class="sidebar-profile"><span class="avatar">${ui.icon('user')}</span><span><strong>${ui.escape(session.publicId)}</strong><small>${session.isADM?'ADM':session.isRH?'RH':'Usuário'}</small></span></div></aside><div class="workspace-body"><header class="topbar"><span>Seu espaço de cuidado</span><button class="text-button" data-portal="logout">${ui.icon('exit')} Sair</button></header><main id="main" class="portal-main" tabindex="-1"><p id="portal-notice" role="status" aria-live="polite">${ui.escape(notice)}</p><div id="portal-content"><p>Carregando…</p></div></main></div></div>`;
+  const links=session.mustChangePassword?[['profile','user','Perfil']]:[['mine','user','Meu relatório'],...(session.isADM?[['admin','grid','Usuários e equipes']]:[]),...(session.isRH&&!session.isADM?[['rh','grid','Relatórios de equipes']]:[]),['profile','user','Perfil']];
+  app.innerHTML=`<div class="workspace"><aside class="sidebar"><span class="brand-button">${ui.logo}</span><span class="workspace-label">Seu espaço Niksen</span><nav aria-label="Navegação principal">${links.map(([key,i,name])=>`<button class="nav-item ${key===view?'active':''}" data-portal="nav" data-view="${key}" ${key===view?'aria-current="page"':''}>${ui.icon(i)}<span>${name}</span></button>`).join('')}</nav><div class="sidebar-note">${ui.icon('shield')}<strong>Acesso protegido.</strong><p>${session.isADM?'Administração de usuários e equipes.':session.isRH?'Indicadores coletivos e seu relatório pessoal.':'Somente seus próprios resultados.'}</p></div><button type="button" class="sidebar-profile" data-portal="nav" data-view="profile" aria-label="Abrir meu perfil"><span class="avatar">${ui.icon('user')}</span><span><strong>${ui.escape(session.publicId)}</strong><small>${session.isADM?'ADM':session.isRH?'RH':'Usuário'}</small></span></button></aside><div class="workspace-body"><header class="topbar"><span>Seu espaço de cuidado</span><button class="text-button" data-portal="logout">${ui.icon('exit')} Sair</button></header><main id="main" class="portal-main" tabindex="-1"><p id="portal-notice" role="status" aria-live="polite">${ui.escape(notice)}</p><div id="portal-content"><p>Carregando…</p></div></main></div></div>`;
   try {
-    const content=view==='password'?passwordView():view==='admin'?await adminView():reportViews?await reportViews.renderView(view,portalContext()):'<div class="section-heading"><div><h1>Meu relatório</h1><p>Nenhuma análise disponível.</p></div></div>';
+    const content=view==='profile'?await profileView():view==='admin'?await adminView():reportViews?await reportViews.renderView(view,portalContext()):'<div class="section-heading"><div><h1>Meu relatório</h1><p>Nenhuma análise disponível.</p></div></div>';
     $('#portal-content').innerHTML=content;
   } catch(error) { $('#portal-content').innerHTML=`<p class="portal-error" role="alert">${ui.escape(error.message)}</p>`; }
 }

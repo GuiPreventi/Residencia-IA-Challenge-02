@@ -48,7 +48,7 @@ npm.cmd run index-rag
 
 Não há cadastro público ou entrada demonstrativa que burle o login. Cadastros administrativos exigem envio SMTP. E-mails são cifrados e senhas usam scrypt. Novos acessos exigem troca de senha no primeiro login, exceto as contas locais de teste.
 
-Dentro do app, todas as contas são identificadas por IDs aleatórios persistentes. E-mails e senhas não são devolvidos nos dados de sessão ou na lista de usuários. O RH consulta indicadores agregados e a lista de IDs dos participantes, sem resultados individuais por ID.
+Nas equipes e nos relatórios, as contas são identificadas por IDs aleatórios persistentes. E-mails e senhas não são devolvidos nos dados de sessão ou na lista de usuários. Cada pessoa pode consultar o próprio e-mail na tela **Perfil**, junto de seu ID, perfil de acesso e equipe, e abrir a opção **Alterar senha**. O RH consulta indicadores agregados e a lista de IDs dos participantes, sem resultados individuais por ID.
 
 ## Branches
 
@@ -57,6 +57,7 @@ Dentro do app, todas as contas são identificadas por IDs aleatórios persistent
 - `backend/relatorios`: análises, API de gráficos e exportação; baseada na branch de login.
 - `infra/inicializacao-unificada`: comando único para iniciar o sistema e os serviços.
 - `privacy/identificadores-usuarios`: IDs públicos, remoção de credenciais da interface e lista de participantes nos relatórios coletivos.
+- `ui/perfil-conta`: informações da própria conta e alteração de senha na tela Perfil.
 
 ## Verificação
 

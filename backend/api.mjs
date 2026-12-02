@@ -1,4 +1,4 @@
-import { encrypt, hashPassword, verifyPassword, loginIndex, normalizeEmail, randomToken, randomPassword, digestToken, randomPublicId } from './security.mjs';
+import { decrypt, encrypt, hashPassword, verifyPassword, loginIndex, normalizeEmail, randomToken, randomPassword, digestToken, randomPublicId } from './security.mjs';
 import { openDatabase, transaction } from './database.mjs';
 import { mailConfigured, sendCredentials } from './mail.mjs';
 import { redactEmails } from './privacy.mjs';
@@ -68,6 +68,14 @@ export function createApi({ db = openDatabase(), deliver = sendCredentials, repo
       const user = current(req);
       if (!['GET'].includes(method) && req.headers['x-csrf-token'] !== user.CSRF) fail(403, 'Recarregue a página antes de tentar novamente.');
       if (p === '/api/session' && method === 'GET') { json(res, 200, { user: publicUser(user), csrf: user.CSRF }); return true; }
+      if (p === '/api/me/profile' && method === 'GET') {
+        const team = user.IdEquipe ? db.prepare('SELECT NomeEquipe FROM Equipe WHERE IdEquipe=?').get(user.IdEquipe) : null;
+        // This endpoint has no target-user parameter: only the authenticated
+        // account may receive its decrypted email, exclusively for its profile.
+        const profile = { ...publicUser(user), email: decrypt(user.Login), teamName: redactEmails(team?.NomeEquipe || null) };
+        res.writeHead(200, { 'Content-Type':'application/json; charset=utf-8', 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff' });
+        res.end(JSON.stringify({ profile })); return true;
+      }
       if (p === '/api/logout' && method === 'POST') { db.prepare('DELETE FROM SessaoWeb WHERE TokenHash=?').run(user.TokenHash); res.setHeader('Set-Cookie', cookie('', true)); json(res, 200, { ok: true }); return true; }
       if (p === '/api/password' && method === 'POST') {
         const data = await body(req); const newPassword = text(data.password, 256);

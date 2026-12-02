@@ -14,9 +14,11 @@ Não há cadastro público. ADM e RH são perfis separados. As permissões são 
 
 ### Identificação por ID público
 
-Após o login, todas as contas aparecem somente pelo `PublicId`, como `NKS-` seguido de 32 caracteres hexadecimais. É um identificador aleatório e permanente, sem derivação do e-mail ou do número sequencial interno. Contas já existentes recebem um ID automaticamente na migração. As contas novas o recebem no cadastro; a alocação em equipes e a edição administrativa usam esse ID.
+Nas equipes e nos relatórios, todas as contas aparecem somente pelo `PublicId`, como `NKS-` seguido de 32 caracteres hexadecimais. É um identificador aleatório e permanente, sem derivação do e-mail ou do número sequencial interno. Contas já existentes recebem um ID automaticamente na migração. As contas novas o recebem no cadastro; a alocação em equipes e a edição administrativa usam esse ID. O próprio e-mail pode ser consultado na tela Perfil, exclusivamente pelo titular.
 
-Login, sessão e listagem administrativa não devolvem e-mail, senha, hash ou ID sequencial de usuário. O e-mail é digitado somente no login e no formulário de criação de acesso. A senha aleatória fica no servidor e é enviada ao destinatário; o ADM recebe apenas a confirmação de geração, sem visualizar a senha. Os dados do formulário são limpos após o cadastro concluído.
+Login, sessão e listagem administrativa não devolvem e-mail, senha, hash ou ID sequencial de usuário. O e-mail é digitado no login e no formulário de criação de acesso e pode ser consultado pelo próprio titular na tela Perfil. A senha aleatória fica no servidor e é enviada ao destinatário; o ADM recebe apenas a confirmação de geração, sem visualizar a senha. Os dados do formulário são limpos após o cadastro concluído.
+
+`GET /api/me/profile` retorna somente o perfil da sessão autenticada, com seu e-mail decifrado, ID público, função de acesso e nome da equipe. Não aceita um usuário-alvo nem devolve senhas ou hashes. Essa é a única resposta que permite o e-mail em claro; o banco continua cifrado. A tela Perfil mostra essas informações e contém a opção Alterar senha. Novas contas com senha temporária abrem o Perfil com o formulário de troca já expandido, sem liberar os demais recursos antes da troca.
 
 O próprio usuário vê seu ID no perfil e no relatório individual. O RH vê uma lista de IDs de quem participou do ciclo, junto dos indicadores agregados, sem associação entre um ID e scores ou análises individuais. Essa lista é congelada no snapshot, inclusive nas exportações HTML/PDF. Relatórios anteriores sem essa lista informam a ausência; os IDs atuais da equipe não são usados para reconstruir participantes históricos.
 
@@ -86,6 +88,7 @@ O envio real pelo Google depende do remetente, domínio e credencial no `.env`; 
 | --- | --- |
 | `POST /api/login`, `GET /api/session`, `POST /api/logout` | Sessão |
 | `POST /api/password` | Próprio usuário |
+| `GET /api/me/profile` | Somente o titular da sessão; inclui o próprio e-mail |
 | `GET/POST /api/admin/teams`, `PUT/DELETE /api/admin/teams/:id` | ADM |
 | `GET/POST /api/admin/users`, `PUT/DELETE /api/admin/users/:id` | ADM |
 | `POST /api/admin/password` | ADM; geração de rascunho de senha |
