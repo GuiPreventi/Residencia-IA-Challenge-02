@@ -6,7 +6,15 @@ import ollama
 from jinja2 import Template
 from pydantic import BaseModel, Field
 from weasyprint import HTML
-from database import buscar_dados_equipe_para_relatorio, init_db, listar_equipes
+from database import (
+    buscar_dados_equipe_para_relatorio,
+    buscar_relatorio_salvo,
+    codigo_relatorio,
+    init_db,
+    listar_equipes,
+    listar_relatorios_salvos,
+    salvar_relatorio_agente2,
+)
 from datetime import date
 import re
 
@@ -351,6 +359,14 @@ HTML_TEMPLATE = """
 <body>
 
     <h1>Relatório de Monitoramento BAT — {{ grupo.nome or "Grupo não identificado" }}</h1>
+    {% if recriado %}
+    <p style="font-size: 11px; color: #555; border: 1px dashed #999; padding: 6px 10px;">
+        Reprodução do relatório gerado em {{ data_original }} (registro {{ id_relatorio }} do banco de dados).
+        Os dados, o texto do Agente 2 e o gráfico mostram apenas o que existia nessa data.
+        {% if membros_ausentes %}{{ membros_ausentes }} avaliação(ões) foram excluídas do banco depois e não aparecem nesta reprodução.{% endif %}
+        {% if not membros_registrados %}Este relatório foi salvo antes do registro das avaliações dos membros; os blocos individuais não podem ser reproduzidos.{% endif %}
+    </p>
+    {% endif %}
 
     <!-- BLOCO 0: AVISOS E LIMITAÇÕES -->
     <div class="bloco-aviso">
@@ -613,18 +629,70 @@ def gerar_relatorio_equipe(
     pasta = Path(pasta_saida)
     pasta.mkdir(parents=True, exist_ok=True)
     nome_grupo = dados["grupo"]["nome"] or "grupo_sem_nome"
-    nome_limpo = re.sub(r"[^\w\-]+", "_", nome_grupo).strip("_")
     data_hoje = date.today().strftime("%Y-%m-%d")
-    destino = pasta / f"relatorio_{nome_limpo}_{data_hoje}.pdf"
+    destino = pasta / f"relatorio_{codigo_relatorio(nome_grupo, data_hoje)}.pdf"
 
     HTML(string=html_final).write_pdf(destino)
     print(f"Sucesso! Arquivo salvo como: {destino}")
+
+    print("4. Salvando o relatório no banco de dados...")
+    grupo = dados["grupo"]
+    pilares = grupo.get("pilares") or {}
+    id_relatorio = salvar_relatorio_agente2(
+        id_equipe=id_equipe,
+        data_relatorio=data_hoje,
+        score_geral=grupo.get("score_geral"),
+        margem_erro_geral=grupo.get("margem_erro"),
+        score_pilares={p: info.get("score") for p, info in pilares.items()},
+        margem_erro_pilares={p: info.get("margem_erro") for p, info in pilares.items()},
+        analise=analise_agente_2.analise_scores_e_historico,
+        conclusao=analise_agente_2.conclusao_grupo,
+        pontos_de_atencao=analise_agente_2.pontos_de_atencao,
+        recomendacoes=analise_agente_2.recomendacoes,
+        diretrizes_nr01=analise_agente_2.diretrizes_nr01,
+        fontes_rag=fontes_rag,
+        avaliacoes=[m["id_avaliacao"] for m in dados["membros"]],
+    )
+    print(f"   Relatório salvo no banco com o código {codigo_relatorio(nome_grupo, data_hoje)} (IdRelatorio {id_relatorio}).")
     return str(destino.resolve())
 
 
 # =====================================================================
 # 6. EXECUÇÃO DO PIPELINE
 # =====================================================================
+def recriar_relatorio(id_relatorio: int | str, pasta_saida: str | Path = ".") -> str:
+    """Gera de novo o PDF de um relatório salvo, sem chamar o modelo nem o RAG,
+    com os dados e o histórico da data em que ele foi gerado."""
+    salvo = buscar_relatorio_salvo(id_relatorio)
+    analise = AnaliseAgente2.model_construct(**salvo["analise"])
+
+    try:
+        grafico_b64 = gerar_grafico_evolucao(salvo["grupo"]["historico"])
+    except RuntimeError as e:
+        print(f"   [Aviso] Gráfico não gerado: {e}")
+        grafico_b64 = None
+
+    html_final = Template(HTML_TEMPLATE).render(
+        grupo=salvo["grupo"],
+        membros=salvo["membros"],
+        grafico_b64=grafico_b64,
+        analise=analise,
+        fontes_rag=salvo["fontes_rag"],
+        recriado=True,
+        data_original=salvo["data_relatorio"],
+        id_relatorio=salvo["id_relatorio"],
+        membros_ausentes=salvo["membros_ausentes"],
+        membros_registrados=salvo["membros_registrados"],
+    )
+
+    pasta = Path(pasta_saida)
+    pasta.mkdir(parents=True, exist_ok=True)
+    destino = pasta / f"relatorio_{salvo['codigo']}_recriado.pdf"
+    HTML(string=html_final).write_pdf(destino)
+    print(f"Relatório {salvo['codigo']} recriado em: {destino}")
+    return str(destino.resolve())
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Gera relatório de monitoramento BAT em PDF via Agente 2.")
     parser.add_argument(
@@ -633,7 +701,33 @@ if __name__ == "__main__":
         default=None,
         help="ID da equipe no SQLite para geração direta do relatório (se omitido, abre o menu no terminal).",
     )
+    parser.add_argument(
+        "--relatorios",
+        action="store_true",
+        help="Lista os relatórios já salvos no banco (com o ID de cada um).",
+    )
+    parser.add_argument(
+        "--recriar",
+        type=str,
+        default=None,
+        help="Código (ex.: Time_Teste_2026-12-02) ou ID de um relatório salvo, para gerar o PDF de novo igual ao da época.",
+    )
     args = parser.parse_args()
+
+    if args.relatorios:
+        init_db()
+        salvos = listar_relatorios_salvos(args.equipe)
+        if not salvos:
+            print("Nenhum relatório salvo.")
+        for r in salvos:
+            score = f"{r['score_geral']:.2f}" if r["score_geral"] is not None else "N/A"
+            print(f"  {r['codigo']}  (ID {r['id']}) | score {score}")
+        raise SystemExit(0)
+
+    if args.recriar is not None:
+        init_db()
+        recriar_relatorio(args.recriar)
+        raise SystemExit(0)
 
     id_equipe = args.equipe
     if id_equipe is None:

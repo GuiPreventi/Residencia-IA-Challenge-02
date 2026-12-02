@@ -18,6 +18,8 @@ class Estado(TypedDict, total=False):
     status: str
     erro: str
     pdf: str
+    codigo: str
+    data: str
 
 
 def criar_fluxo(*, pasta_saida: str | Path = ".", entrada=input, saida=print):
@@ -53,6 +55,10 @@ def criar_fluxo(*, pasta_saida: str | Path = ".", entrada=input, saida=print):
 
     def executar_agente_2(estado: Estado) -> Estado:
         id_equipe = estado["id_equipe"]
+        existente = database.buscar_relatorio_do_mes(id_equipe)
+        if existente:
+            # Um relatório por equipe por mês: não gera outro, nem depois de uma conversa nova.
+            return {"status": "relatorio_ja_existe", "codigo": existente["codigo"], "data": existente["data"]}
         saida(f"[LangGraph] agente_2: gerando relatório geral da equipe {id_equipe}")
         pdf = criaDoc.gerar_relatorio_equipe(id_equipe=id_equipe, pasta_saida=pasta_saida)
         saida(f"[LangGraph] PDF geral da equipe gerado: {pdf}")
@@ -86,9 +92,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--equipe",
-        type=int,
+        type=str,
         default=None,
-        help="ID da equipe para pular o Agente 1 e gerar direto o relatório no Agente 2.",
+        help='Nome (ex.: "Equipe Vendas") ou ID da equipe para pular o Agente 1 e gerar direto o relatório.',
     )
     parser.add_argument("--banco", type=Path, help="Caminho do banco SQLite.")
     parser.add_argument("--saida", type=Path, default=Path("."), help="Pasta de saída para o PDF.")
@@ -99,7 +105,20 @@ def main() -> int:
     database.DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     database.init_db()
 
-    estado_inicial: Estado = {"id_equipe": args.equipe} if args.equipe is not None else {}
+    estado_inicial: Estado = {}
+    if args.equipe is not None:
+        if args.equipe.isdigit():
+            equipe = next((e for e in database.listar_equipes() if e["id"] == int(args.equipe)), None)
+            equipe = {"id": equipe["id"], "nome": equipe["nome"]} if equipe else None
+        else:
+            equipe = database.buscar_equipe_por_nome(args.equipe)
+        if equipe is None:
+            print(f'Equipe "{args.equipe}" não encontrada. Equipes cadastradas:')
+            for e in database.listar_equipes():
+                print(f'  - {e["nome"]} (ID {e["id"]})')
+            return 1
+
+        estado_inicial = {"id_equipe": equipe["id"]}
     try:
         resultado = criar_fluxo(pasta_saida=args.saida).invoke(estado_inicial)
     except (KeyboardInterrupt, EOFError):
@@ -117,6 +136,14 @@ def main() -> int:
 
     if resultado.get("status") == "coleta_nao_salva":
         print("Coleta não salva; o Agente 2 não foi acionado.")
+
+    if resultado.get("status") == "relatorio_ja_existe":
+        codigo = resultado["codigo"]
+        if resultado.get("id_avaliacao"):
+            print("Suas respostas foram salvas e vão entrar no relatório do próximo mês.")
+        print(f"Esta equipe já tem o relatório deste mês: {codigo} (gerado em {resultado['data']}).")
+        print("Um novo relatório desta equipe só pode ser gerado no próximo mês.")
+        print(f"Para ver o relatório deste mês: python criaDoc.py --recriar {codigo}")
     return 0
 
 

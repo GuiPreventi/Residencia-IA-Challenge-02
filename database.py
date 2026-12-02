@@ -1,7 +1,10 @@
 import json
 import math
+import re
+import unicodedata
 import sqlite3
 import statistics
+from datetime import date
 from pathlib import Path
 
 DB_PATH = Path("burnout_prototype.db")
@@ -17,9 +20,48 @@ def _calcular_sem(valores: list[float]) -> float | None:
 # =====================================================================
 # FUNÇÕES DE ESCRITA (Admin e Agente 1)
 # =====================================================================
-def criar_equipe(nome: str) -> int:
+def _nome_comparavel(nome: str) -> str:
+    """Nome sem acentos, sem espaços extras e em minúsculas, para comparar equipes."""
+    sem_acento = unicodedata.normalize("NFKD", str(nome)).encode("ascii", "ignore").decode("ascii")
+    return " ".join(sem_acento.split()).lower()
+
+
+def codigo_relatorio(nome_equipe: str, data_relatorio: str) -> str:
+    """Código legível do relatório: nome da equipe + mês (AAAA-MM), o mesmo usado no nome do PDF.
+    Como cada equipe só tem um relatório por mês, o código não se repete."""
+    nome_limpo = re.sub(r"[^\w\-]+", "_", nome_equipe or "grupo").strip("_")
+    return f"{nome_limpo}_{str(data_relatorio)[:7]}"
+
+
+def buscar_equipe_por_nome(nome: str) -> dict | None:
+    """Acha a equipe pelo nome (ignora maiúsculas, acentos e espaços extras)."""
     with get_connection() as conn:
-        cur = conn.execute("INSERT INTO Equipe (NomeEquipe) VALUES (?)", (nome,))
+        for linha in conn.execute("SELECT IdEquipe, NomeEquipe FROM Equipe"):
+            if _nome_comparavel(linha["NomeEquipe"]) == _nome_comparavel(nome):
+                return {"id": linha["IdEquipe"], "nome": linha["NomeEquipe"]}
+    return None
+
+
+def buscar_relatorio_do_mes(id_equipe: int, mes: str | None = None) -> dict | None:
+    """Devolve o relatório da equipe no mês (AAAA-MM; o mês atual, se não informado), ou None se não existir."""
+    mes = mes or date.today().strftime("%Y-%m")
+    with get_connection() as conn:
+        linha = conn.execute(
+            """SELECT CodigoRelatorio, DataRelatorio FROM RelatorioEquipe
+               WHERE IdEquipe = ? AND substr(DataRelatorio, 1, 7) = ?""",
+            (id_equipe, mes),
+        ).fetchone()
+    return {"codigo": linha["CodigoRelatorio"], "data": linha["DataRelatorio"]} if linha else None
+
+
+def criar_equipe(nome: str) -> int:
+    """Cria a equipe. Não permite duas equipes com o mesmo nome (ignora maiúsculas, acentos e espaços)."""
+    nome_limpo = " ".join(str(nome).split()).strip()
+    with get_connection() as conn:
+        for linha in conn.execute("SELECT NomeEquipe FROM Equipe"):
+            if _nome_comparavel(linha["NomeEquipe"]) == _nome_comparavel(nome_limpo):
+                raise ValueError(f'Já existe uma equipe chamada "{linha["NomeEquipe"]}".')
+        cur = conn.execute("INSERT INTO Equipe (NomeEquipe) VALUES (?)", (nome_limpo,))
         return cur.lastrowid
 
 
@@ -31,8 +73,8 @@ def listar_equipes() -> list[dict]:
             SELECT
                 e.IdEquipe,
                 e.NomeEquipe,
-                COUNT(DISTINCT CASE WHEN u.IsRH = 0 AND a.IdAvaliacao IS NOT NULL THEN u.IdUsuario END) AS MembrosAvaliados,
-                COUNT(CASE WHEN u.IsRH = 0 THEN a.IdAvaliacao END) AS TotalAvaliacoes
+                COUNT(DISTINCT CASE WHEN u.IsRH = 0 AND u.IsAdm = 0 AND a.IdAvaliacao IS NOT NULL THEN u.IdUsuario END) AS MembrosAvaliados,
+                COUNT(CASE WHEN u.IsRH = 0 AND u.IsAdm = 0 THEN a.IdAvaliacao END) AS TotalAvaliacoes
             FROM Equipe e
             LEFT JOIN Usuario u ON u.IdEquipe = e.IdEquipe
             LEFT JOIN Avaliacao a ON a.IdUsuario = u.IdUsuario
@@ -51,11 +93,13 @@ def listar_equipes() -> list[dict]:
         ]
 
 
-def criar_usuario(login: str, senha: str, id_equipe: int | None = None, is_rh: int = 0) -> int:
+def criar_usuario(
+    login: str, senha: str, id_equipe: int | None = None, is_rh: int = 0, is_adm: int = 0
+) -> int:
     with get_connection() as conn:
         cur = conn.execute(
-            "INSERT INTO Usuario (Login, Senha, IsRH, IdEquipe) VALUES (?, ?, ?, ?)",
-            (login, senha, is_rh, id_equipe),
+            "INSERT INTO Usuario (Login, Senha, IsRH, IsAdm, IdEquipe) VALUES (?, ?, ?, ?, ?)",
+            (login, senha, is_rh, is_adm, id_equipe),
         )
         return cur.lastrowid
 
@@ -121,17 +165,18 @@ def buscar_dados_equipe_para_relatorio(id_equipe: int) -> dict:
 
         # 1. Histórico anterior da equipe (para o gráfico temporal)
         historico_rows = conn.execute(
-            "SELECT DataRelatorio, ScoreGeral FROM RelatorioEquipe WHERE IdEquipe = ? ORDER BY DataRelatorio ASC",
-            (id_equipe,),
+            "SELECT DataRelatorio, ScoreGeral FROM RelatorioEquipe "
+            "WHERE IdEquipe = ? AND substr(DataRelatorio, 1, 7) <> ? ORDER BY DataRelatorio ASC",
+            (id_equipe, date.today().strftime("%Y-%m")),
         ).fetchall()
         historico_grupo = [
             {"data": row["DataRelatorio"], "score_geral": row["ScoreGeral"]}
             for row in historico_rows
         ]
 
-        # 2. Membros da equipe (ignora usuários marcados como RH)
+        # 2. Membros da equipe (ignora usuários marcados como RH ou ADM)
         usuarios = conn.execute(
-            "SELECT IdUsuario, Login FROM Usuario WHERE IdEquipe = ? AND IsRH = 0",
+            "SELECT IdUsuario, Login FROM Usuario WHERE IdEquipe = ? AND IsRH = 0 AND IsAdm = 0",
             (id_equipe,),
         ).fetchall()
 
@@ -160,6 +205,7 @@ def buscar_dados_equipe_para_relatorio(id_equipe: int) -> dict:
             ).fetchall()
 
             membros.append({
+                "id_avaliacao": ultima["IdAvaliacao"],
                 "identificador": f"Membro {idx:02d}",
                 "score_geral": ultima["ScoreGeral"],
                 "margem_erro": ultima["MargemErroGeral"],
@@ -309,15 +355,36 @@ def salvar_relatorio_agente2(
     margem_erro_pilares: dict,
     analise: str,
     conclusao: str,
+    pontos_de_atencao: list[str] | None = None,
+    recomendacoes: list[str] | None = None,
+    diretrizes_nr01: str | None = None,
+    fontes_rag: list[str] | None = None,
+    avaliacoes: list[int] | None = None,
 ) -> int:
+    """Salva o relatório da equipe. Relatório gerado não é substituído nem apagado:
+    se a equipe já tiver relatório no mês, gera erro."""
     with get_connection() as conn:
+        nome_equipe = conn.execute(
+            "SELECT NomeEquipe FROM Equipe WHERE IdEquipe = ?", (id_equipe,)
+        ).fetchone()["NomeEquipe"]
+        ja_existe = conn.execute(
+            "SELECT CodigoRelatorio FROM RelatorioEquipe WHERE IdEquipe = ? AND substr(DataRelatorio, 1, 7) = ?",
+            (id_equipe, str(data_relatorio)[:7]),
+        ).fetchone()
+        if ja_existe:
+            raise ValueError(
+                f"A equipe já tem o relatório deste mês ({ja_existe['CodigoRelatorio']}). "
+                "Um novo relatório só pode ser gerado no próximo mês."
+            )
         cur = conn.execute(
             """
             INSERT INTO RelatorioEquipe (
                 IdEquipe, DataRelatorio, ScoreGeral, MargemErroGeral,
                 ScorePilaresJSON, MargemErroPilaresJSON,
-                AnaliseAgente, ConclusaoAgente
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                AnaliseAgente, ConclusaoAgente,
+                PontosAtencaoJSON, RecomendacoesJSON, DiretrizesNR01, FontesRAGJSON, AvaliacoesJSON,
+                CodigoRelatorio
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 id_equipe,
@@ -328,9 +395,129 @@ def salvar_relatorio_agente2(
                 json.dumps(margem_erro_pilares, ensure_ascii=False),
                 analise,
                 conclusao,
+                json.dumps(pontos_de_atencao or [], ensure_ascii=False),
+                json.dumps(recomendacoes or [], ensure_ascii=False),
+                diretrizes_nr01,
+                json.dumps(fontes_rag or [], ensure_ascii=False),
+                json.dumps(avaliacoes or []),
+                codigo_relatorio(nome_equipe, data_relatorio),
             ),
         )
         return cur.lastrowid
+
+
+def listar_relatorios_salvos(id_equipe: int | None = None) -> list[dict]:
+    """Lista os relatórios salvos (mais recentes primeiro), opcionalmente de uma equipe só."""
+    sql = """
+        SELECT r.IdRelatorio, r.CodigoRelatorio, r.IdEquipe, e.NomeEquipe, r.DataRelatorio, r.ScoreGeral
+        FROM RelatorioEquipe r JOIN Equipe e ON e.IdEquipe = r.IdEquipe
+        WHERE r.AnaliseAgente IS NOT NULL {filtro}
+        ORDER BY r.DataRelatorio DESC, r.IdRelatorio DESC
+    """
+    with get_connection() as conn:
+        if id_equipe is None:
+            rows = conn.execute(sql.format(filtro="")).fetchall()
+        else:
+            rows = conn.execute(sql.format(filtro="AND r.IdEquipe = ?"), (id_equipe,)).fetchall()
+    return [
+        {"id": r["IdRelatorio"], "codigo": r["CodigoRelatorio"],
+         "id_equipe": r["IdEquipe"], "equipe": r["NomeEquipe"],
+         "data": r["DataRelatorio"], "score_geral": r["ScoreGeral"]}
+        for r in rows
+    ]
+
+
+def buscar_relatorio_salvo(id_relatorio: int | str) -> dict:
+    """Remonta um relatório salvo exatamente com os dados da época em que foi gerado.
+
+    - Grupo: scores, pilares e textos do Agente 2 gravados no relatório.
+    - Gráfico: só o histórico com data anterior ao relatório, mais o ponto do próprio relatório.
+    - Membros: as mesmas avaliações usadas na época (AvaliacoesJSON).
+    """
+    with get_connection() as conn:
+        if isinstance(id_relatorio, str) and not id_relatorio.isdigit():
+            filtro, valor = "r.CodigoRelatorio = ?", id_relatorio  # código, ex.: Time_Teste_2026-12-02
+        else:
+            filtro, valor = "r.IdRelatorio = ?", int(id_relatorio)
+        rel = conn.execute(
+            f"""SELECT r.*, e.NomeEquipe FROM RelatorioEquipe r
+               JOIN Equipe e ON e.IdEquipe = r.IdEquipe WHERE {filtro}""",
+            (valor,),
+        ).fetchone()
+        if not rel:
+            raise ValueError(f"Relatório {id_relatorio} não encontrado.")
+
+        def carregar(coluna, padrao):
+            valor = rel[coluna]
+            return json.loads(valor) if valor else padrao
+
+        scores_p = carregar("ScorePilaresJSON", {})
+        margens_p = carregar("MargemErroPilaresJSON", {})
+
+        anteriores = conn.execute(
+            """SELECT DataRelatorio, ScoreGeral FROM RelatorioEquipe
+               WHERE IdEquipe = ? AND substr(DataRelatorio, 1, 7) < ? ORDER BY DataRelatorio ASC""",
+            (rel["IdEquipe"], str(rel["DataRelatorio"])[:7]),
+        ).fetchall()
+        historico = [{"data": h["DataRelatorio"], "score_geral": h["ScoreGeral"]} for h in anteriores]
+        historico.append({"data": rel["DataRelatorio"], "score_geral": rel["ScoreGeral"]})
+
+        ids_avaliacoes = carregar("AvaliacoesJSON", [])
+        membros = []
+        ausentes = 0
+        for id_av in ids_avaliacoes:
+            av = conn.execute("SELECT * FROM Avaliacao WHERE IdAvaliacao = ?", (id_av,)).fetchone()
+            if not av:  # avaliação apagada depois (ex.: pedido de exclusão pela LGPD)
+                ausentes += 1
+                continue
+            sp = json.loads(av["ScorePilaresJSON"]) if av["ScorePilaresJSON"] else {}
+            mp = json.loads(av["MargemErroPilaresJSON"]) if av["MargemErroPilaresJSON"] else {}
+            historico_membro = conn.execute(
+                """SELECT Data, ScoreGeral FROM Avaliacao
+                   WHERE IdUsuario = ? AND IdAvaliacao <= ? ORDER BY Data ASC""",
+                (av["IdUsuario"], id_av),
+            ).fetchall()
+            respostas = conn.execute(
+                "SELECT Pergunta, Resposta, Nota, JustificativaAgente FROM Respostas WHERE IdAvaliacao = ?",
+                (id_av,),
+            ).fetchall()
+            membros.append({
+                "id_avaliacao": id_av,
+                "identificador": f"Membro {len(membros) + 1:02d}",
+                "score_geral": av["ScoreGeral"],
+                "margem_erro": av["MargemErroGeral"],
+                "pilares": {p: {"score": sp.get(p), "margem_erro": mp.get(p)} for p in sp},
+                "historico": [{"data": a["Data"], "score_geral": a["ScoreGeral"]} for a in historico_membro],
+                "interacoes_agente_1": [
+                    {"pergunta": r["Pergunta"], "resposta": r["Resposta"],
+                     "nota": r["Nota"], "justificativa": r["JustificativaAgente"]}
+                    for r in respostas
+                ],
+            })
+
+        return {
+            "id_relatorio": rel["IdRelatorio"],
+            "codigo": rel["CodigoRelatorio"],
+            "data_relatorio": rel["DataRelatorio"],
+            "grupo": {
+                "nome": rel["NomeEquipe"],
+                "score_geral": rel["ScoreGeral"],
+                "margem_erro": rel["MargemErroGeral"],
+                "pilares": {p: {"score": scores_p.get(p), "margem_erro": margens_p.get(p)} for p in scores_p},
+                "historico": historico,
+            },
+            "membros": membros,
+            "membros_ausentes": ausentes,
+            "membros_registrados": bool(ids_avaliacoes),
+            "analise": {
+                "analise_scores_e_historico": rel["AnaliseAgente"] or "",
+                "pontos_de_atencao": carregar("PontosAtencaoJSON", []),
+                "recomendacoes": carregar("RecomendacoesJSON", []),
+                "diretrizes_nr01": rel["DiretrizesNR01"] or "",
+                "conclusao_grupo": rel["ConclusaoAgente"] or "",
+            },
+            "fontes_rag": carregar("FontesRAGJSON", []),
+        }
 
 
 # =====================================================================
@@ -364,6 +551,7 @@ def init_db() -> None:
         Login TEXT NOT NULL UNIQUE,
         Senha TEXT NOT NULL,
         IsRH INTEGER NOT NULL DEFAULT 0, -- 0 = Colaborador, 1 = RH
+        IsAdm INTEGER NOT NULL DEFAULT 0, -- 0 = Não, 1 = Administrador do sistema
         IdEquipe INTEGER,
         FOREIGN KEY (IdEquipe) REFERENCES Equipe(IdEquipe) ON DELETE SET NULL
     );
@@ -400,6 +588,12 @@ def init_db() -> None:
         MargemErroPilaresJSON TEXT,
         AnaliseAgente TEXT,
         ConclusaoAgente TEXT,
+        PontosAtencaoJSON TEXT,  -- Lista de pontos de atenção do Agente 2
+        RecomendacoesJSON TEXT,  -- Lista de recomendações (playbook de intervenções)
+        DiretrizesNR01 TEXT,     -- Texto das diretrizes da NR-01
+        FontesRAGJSON TEXT,      -- Referências (documentos do RAG) usadas no relatório
+        AvaliacoesJSON TEXT,     -- IDs das avaliações dos membros usadas no relatório
+        CodigoRelatorio TEXT,    -- Código legível: NomeDaEquipe_AAAA-MM-DD (igual ao nome do PDF)
         FOREIGN KEY (IdEquipe) REFERENCES Equipe(IdEquipe) ON DELETE CASCADE
     );
     """
@@ -409,6 +603,27 @@ def init_db() -> None:
         colunas = [c["name"] for c in conn.execute("PRAGMA table_info(Avaliacao)")]
         if "ItensFaltantes" not in colunas:
             conn.execute("ALTER TABLE Avaliacao ADD COLUMN ItensFaltantes INTEGER DEFAULT 0")
+
+        # Atualiza bancos criados antes destas colunas existirem
+        colunas_usuario = [c["name"] for c in conn.execute("PRAGMA table_info(Usuario)")]
+        if "IsAdm" not in colunas_usuario:
+            conn.execute("ALTER TABLE Usuario ADD COLUMN IsAdm INTEGER NOT NULL DEFAULT 0")
+
+        colunas_relatorio = [c["name"] for c in conn.execute("PRAGMA table_info(RelatorioEquipe)")]
+        for coluna in ("PontosAtencaoJSON", "RecomendacoesJSON", "DiretrizesNR01", "FontesRAGJSON",
+                       "AvaliacoesJSON", "CodigoRelatorio"):
+            if coluna not in colunas_relatorio:
+                conn.execute(f"ALTER TABLE RelatorioEquipe ADD COLUMN {coluna} TEXT")
+
+        # Mantém o código de todos os relatórios no formato atual (nome da equipe + mês)
+        for linha in conn.execute(
+            """SELECT r.IdRelatorio, r.DataRelatorio, e.NomeEquipe FROM RelatorioEquipe r
+               JOIN Equipe e ON e.IdEquipe = r.IdEquipe"""
+        ).fetchall():
+            conn.execute(
+                "UPDATE RelatorioEquipe SET CodigoRelatorio = ? WHERE IdRelatorio = ?",
+                (codigo_relatorio(linha["NomeEquipe"], linha["DataRelatorio"]), linha["IdRelatorio"]),
+            )
 
 
 if __name__ == "__main__":
