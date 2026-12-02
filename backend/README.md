@@ -45,6 +45,8 @@ A senha de aplicativo do Gmail pode ser colada com os espaços entre os grupos; 
 
 Para testar a conexão TLS e a autenticação sem enviar mensagens nem criar usuários, execute `npm.cmd run mail:check` em um PowerShell normal na raiz do projeto. O resultado diferencia configuração ausente, autenticação recusada, DNS e falha de conexão sem exibir senhas. Se falhar apenas no ambiente Codex, repita no terminal normal antes de concluir que há bloqueio na rede. O teste não confirma entrega na caixa de entrada; o Gmail ainda precisa aceitar a mensagem no cadastro.
 
+O diagnóstico testa DNS e acesso TCP às portas 465 (TLS direto) e 587 (STARTTLS) do Gmail. Somente portas acessíveis passam pelo teste de TLS e autenticação, sempre com validação de certificado. Se a porta alternativa funcionar, o comando indica o valor de `SMTP_PORT` a ajustar; não altera o `.env` nem tenta reenviar mensagens automaticamente. Erros de certificado são identificados como TLS, com códigos seguros, sem exibir respostas SMTP ou dados de autenticação. Se nenhuma porta responder também no terminal normal, repita o teste em outra rede para distinguir uma restrição da rede de uma restrição no computador.
+
 Durante o cadastro, o formulário mostra que está enviando. Em caso de falha, o aviso aparece junto aos botões com o motivo e a conta inativa é removida. Gere outra senha antes de repetir. Sucesso limpa o formulário somente depois da aceitação pelo servidor SMTP.
 
 ## Mudanças no SQLite

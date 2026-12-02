@@ -1,7 +1,9 @@
 import { test, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import nodemailer from 'nodemailer';
+import net from 'node:net';
 import { sendCredentials, verifyMail, smtpOptions, mailFailure, mailConfigured } from '../mail.mjs';
+import { diagnoseMail, probeSmtpPort } from '../mail-diagnostics.mjs';
 
 const original = Object.fromEntries(['SMTP_HOST','SMTP_PORT','SMTP_USER','SMTP_PASSWORD','SMTP_FROM','APP_URL'].map(key => [key,process.env[key]]));
 afterEach(() => {
@@ -78,4 +80,74 @@ test('Erros SMTP distinguem conexão e autenticação sem vazar respostas ou cre
     assert.ok(!failure.message.includes('@') && !failure.message.includes('private-password'));
     if (code === 'ETIMEDOUT') assert.equal(failure.code, 'ECONNECTION');
   }
+});
+
+test('Falha de certificado preserva o motivo seguro e não é confundida com bloqueio TCP', () => {
+  const failure = mailFailure({code:'ESOCKET',originalCode:'SELF_SIGNED_CERT_IN_CHAIN',command:'CONN',message:'secret@example.test private-password'});
+  assert.equal(failure.code, 'ETLS');
+  assert.deepEqual(failure.diagnostics, {code:'ESOCKET',originalCode:'SELF_SIGNED_CERT_IN_CHAIN',stage:'CONN'});
+  const auth = mailFailure({code:'EAUTH',command:'AUTH secret@example.test private-password',responseCode:535, response:'private-password'});
+  assert.deepEqual(auth.diagnostics,{code:'EAUTH',stage:'AUTH',responseCode:535});
+  assert.ok(!JSON.stringify(auth).includes('private-password'));
+});
+
+test('Diagnóstico reconhece TCP disponível ou recusado sem transmitir credenciais', async () => {
+  const server = net.createServer(socket => socket.end());
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  try { assert.deepEqual(await probeSmtpPort('127.0.0.1',port), {ok:true}); }
+  finally { await new Promise(resolve => server.close(resolve)); }
+  assert.deepEqual(await probeSmtpPort('127.0.0.1',port), {ok:false,code:'ECONNREFUSED'});
+});
+
+test('Diagnóstico compara as portas Gmail e só autentica a porta disponível com TLS obrigatório', async () => {
+  configure();
+  const probed = [], verified = [];
+  let transportOptions;
+  mock.method(nodemailer,'createTransport',options => {
+    transportOptions=options;
+    return {verify:async () => true,close:() => {}};
+  });
+  const result = await diagnoseMail({
+    resolve:async () => ({address:'127.0.0.1'}),
+    probe:async (host,port) => {probed.push([host,port]);return {ok:port===587,code:port===465?'ETIMEDOUT':undefined};},
+    verify:async ({port}) => {verified.push(port);await verifyMail({port});},
+  });
+  assert.equal(result.configuredPort,465);
+  assert.equal(result.healthyPort,587);
+  assert.deepEqual(probed,[['smtp.gmail.com',465],['smtp.gmail.com',587]]);
+  assert.deepEqual(verified,[587]);
+  assert.equal(transportOptions.port,587);
+  assert.equal(transportOptions.secure,false);
+  assert.equal(transportOptions.requireTLS,true);
+});
+
+test('Autenticação recusada encerra o diagnóstico sem repetir a senha na porta alternativa', async () => {
+  configure();
+  let attempts=0;
+  const report=await diagnoseMail({
+    resolve:async () => ({}),probe:async () => ({ok:true}),
+    verify:async () => {attempts++;throw Object.assign(Error('private-password'),{code:'EAUTH',command:'AUTH PLAIN',responseCode:535});},
+  });
+  assert.equal(attempts,1);
+  assert.equal(report.healthyPort,null);
+  assert.equal(report.ports[0].smtp.code,'EAUTH');
+  assert.equal(report.ports[1].smtp,undefined);
+  assert.equal(JSON.stringify(report).includes('private-password'),false);
+});
+
+test('Diagnóstico encerra na falha de DNS ou TCP, sem tentar autenticar nem revelar credenciais', async () => {
+  configure();
+  let probes=0, verifications=0;
+  const verify=async () => {verifications++;};
+  const probe=async () => {probes++;return {ok:false,code:'ETIMEDOUT'};};
+  const dnsFailure=await diagnoseMail({resolve:async () => {throw Object.assign(Error('private-password'),{code:'ENOTFOUND'});},probe,verify});
+  assert.equal(dnsFailure.dns.code,'ENOTFOUND');
+  assert.equal(probes,0);
+  const blocked=await diagnoseMail({resolve:async () => ({}),probe,verify});
+  assert.equal(probes,2);
+  assert.equal(verifications,0);
+  assert.equal(blocked.healthyPort,null);
+  assert.equal(JSON.stringify(blocked).includes(process.env.SMTP_PASSWORD),false);
+  assert.equal(JSON.stringify(blocked).includes(process.env.SMTP_USER),false);
 });
