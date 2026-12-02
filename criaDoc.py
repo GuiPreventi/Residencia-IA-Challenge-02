@@ -4,7 +4,7 @@ from pathlib import Path
 from cliente_graficos import gerar_grafico_evolucao
 import ollama
 from jinja2 import Template
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from weasyprint import HTML
 from database import buscar_dados_equipe_para_relatorio, init_db, listar_equipes
 from datetime import date
@@ -17,6 +17,8 @@ import re
 class AnaliseAgente2(BaseModel):
     analise_scores_e_historico: str
     pontos_de_atencao: list[str]
+    recomendacoes: list[str] = Field(min_length=1, max_length=4)
+    diretrizes_nr01: str = Field(min_length=20)
     conclusao_grupo: str
 
 
@@ -29,6 +31,54 @@ class AnaliseIndividual(BaseModel):
 # =====================================================================
 # 4. CHAMADA AO QWEN 3 8B (AGENTE 2)
 # =====================================================================
+
+# Cortes do BAT-12 por pilar (Manual do BAT 2.0, normas de Flandres), conforme os documentos do RAG:
+# (início da faixa laranja, início da faixa vermelha)
+CORTES_BAT12_PILAR = {
+    "Exaustão": (3.17, 3.50),
+    "Distanciamento Mental": (2.17, 3.17),
+    "Prejuízo Cognitivo": (2.83, 3.17),
+    "Prejuízo Emocional": (2.17, 2.83),
+}
+
+# Pergunta da busca da NR-01 conforme a faixa mais grave entre os pilares da equipe.
+QUERY_NR01_POR_FAIXA = {
+    "vermelha": "Plano de ação da NR-01 com medidas de prevenção, cronograma, responsáveis, acompanhamento e aferição de resultados.",
+    "laranja": "Avaliação e classificação dos riscos psicossociais na NR-01 e participação dos trabalhadores no gerenciamento de riscos.",
+    "verde": "Avaliação contínua dos riscos ocupacionais e acompanhamento preventivo e sistemático da saúde dos trabalhadores na NR-01.",
+}
+
+
+def faixa_do_pilar(pilar: str, score: float | None) -> str | None:
+    """Classifica o score de um pilar em verde, laranja ou vermelha pelos cortes do BAT-12."""
+    if score is None or pilar not in CORTES_BAT12_PILAR:
+        return None
+    laranja, vermelha = CORTES_BAT12_PILAR[pilar]
+    if score >= vermelha:
+        return "vermelha"
+    if score >= laranja:
+        return "laranja"
+    return "verde"
+
+
+# Cortes do BAT-12 para o score geral (média dos 12 itens), conforme bat_visao_geral_e_limites.md.
+CORTES_BAT12_TOTAL = (2.54, 2.96)
+
+
+def dados_com_faixas(dados_grupo: dict) -> dict:
+    """Devolve uma cópia dos dados do grupo com a faixa (BAT-12) de cada pilar e do score geral."""
+    copia = json.loads(json.dumps(dados_grupo, ensure_ascii=False))
+    for nome, info in (copia.get("pilares") or {}).items():
+        if isinstance(info, dict):
+            info["faixa_bat12"] = faixa_do_pilar(nome, info.get("score"))
+    score = copia.get("score_geral")
+    if score is not None:
+        laranja, vermelha = CORTES_BAT12_TOTAL
+        copia["faixa_score_geral_bat12"] = (
+            "vermelha" if score >= vermelha else "laranja" if score >= laranja else "verde"
+        )
+    return copia
+
 
 def buscar_contexto_completo_rag(
     dados: dict,
@@ -54,12 +104,22 @@ def buscar_contexto_completo_rag(
         tema_bat = "pilares_bat"
         query_bat = f"Interpretação do pilar {pilar_critico} do BAT com score {score_critico:.2f}, sintomas, pontos de corte e correlações."
         query_intervencoes = f"Intervenções organizacionais recomendadas quando o pilar {pilar_critico} do BAT está elevado ({score_critico:.2f})."
+        faixas = [faixa_do_pilar(nome, info["score"]) for nome, info in pilares_validos]
+        if "vermelha" in faixas:
+            faixa_mais_grave = "vermelha"
+        elif "laranja" in faixas:
+            faixa_mais_grave = "laranja"
+        else:
+            faixa_mais_grave = "verde"
+        query_nr01 = QUERY_NR01_POR_FAIXA[faixa_mais_grave]
+        if mostrar_bastidores:
+            print(f"\n[RAG] Faixa mais grave entre os pilares (cortes BAT-12): {faixa_mais_grave} -> busca da NR-01 ajustada")
     else:
         tema_bat = "metodologia_bat"
         query_bat = "Interpretação geral do Burnout Assessment Tool (BAT), pontos de corte e limitações."
         query_intervencoes = "Principais causas organizacionais do burnout e intervenções recomendadas."
-
-    query_nr01 = "Obrigações da NR-01 no Gerenciamento de Riscos Ocupacionais (GRO) para riscos psicossociais e plano de ação."
+        # Sem scores por pilar: mantém a pergunta geral original da NR-01.
+        query_nr01 = "Obrigações da NR-01 no Gerenciamento de Riscos Ocupacionais (GRO) para riscos psicossociais e plano de ação."
 
     buscas = [
         ("REFERÊNCIAS DO BAT", query_bat, tema_bat, 3),
@@ -175,10 +235,18 @@ def executar_agente_2(
     - Correlacione os scores atuais do grupo com o histórico temporal e os pilares do BAT.
     - Se algum dado estiver ausente ou nulo, não invente informações.
     - Seja conciso e direto: máximo de 1 parágrafo curto (3 a 4 frases) para a análise, até 5 itens curtos em pontos de atenção e 1 parágrafo curto para a conclusão.
+    - As faixas de risco já foram calculadas pelo sistema com os cortes do BAT-12: use os campos "faixa_bat12"
+      de cada pilar e "faixa_score_geral_bat12" do grupo. Não calcule faixas e não cite valores de nota de corte.
+    - O campo "recomendacoes" é OBRIGATÓRIO: liste de 2 a 4 ações práticas para a equipe e o RH, tiradas do
+      bloco "PLAYBOOK DE INTERVENÇÕES ORGANIZACIONAIS" do material de referência e ligadas aos pilares mais altos do grupo.
+      Não invente ações que não estejam no material.
+    - O campo "diretrizes_nr01" é OBRIGATÓRIO: em 2 a 3 frases, explique o que a NR-01 exige da empresa diante
+      desse resultado, usando apenas o bloco "DIRETRIZES DA NR-01" do material de referência.
+      Se o material não trouxer esse bloco, escreva exatamente: "Não foram encontrados trechos da NR-01 na base de conhecimento."
     - Escreva em português do Brasil.
 
     Dados do Grupo:
-    {json.dumps(dados_grupo, ensure_ascii=False, indent=2)}
+    {json.dumps(dados_com_faixas(dados_grupo), ensure_ascii=False, indent=2)}
     """
 
     messages = [{"role": "user", "content": prompt}]
@@ -235,7 +303,7 @@ def executar_agente_2(
             options={
                 "temperature": 0.2,
                 "num_ctx": 8192,
-                "num_predict": 1536,
+                "num_predict": 2048,
                 "repeat_penalty": 1.15,
             },
         )
@@ -349,6 +417,19 @@ HTML_TEMPLATE = """
                     <li>{{ ponto }}</li>
                     {% endfor %}
                 </ul>
+            {% endif %}
+
+            {% if analise.recomendacoes %}
+                <p><strong>Recomendações (Playbook de Intervenções):</strong></p>
+                <ul>
+                    {% for item in analise.recomendacoes %}
+                    <li>{{ item }}</li>
+                    {% endfor %}
+                </ul>
+            {% endif %}
+
+            {% if analise.diretrizes_nr01 %}
+                <p><strong>Diretrizes da NR-01:</strong> {{ analise.diretrizes_nr01 }}</p>
             {% endif %}
 
             {% if analise.conclusao_grupo %}
