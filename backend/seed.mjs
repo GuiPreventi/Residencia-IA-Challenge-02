@@ -6,6 +6,8 @@ import { runtimeDir } from './config.mjs';
 
 const db = openDatabase(); const credentials = [];
 for (const [email,adm,rh] of [['adm@niksen.test',1,0],['rh@niksen.test',0,1],['usuario@niksen.test',0,0]]) {
+  // An existing administrator replaces the bootstrap account; do not recreate it.
+  if (adm && db.prepare('SELECT 1 FROM Usuario WHERE IsADM=1 AND Ativo=1').get()) continue;
   if (db.prepare('SELECT 1 FROM Usuario WHERE LoginHash=?').get(loginIndex(email))) continue;
   const password = randomPassword(), hash = await hashPassword(password);
   transaction(db, () => db.prepare('INSERT INTO Usuario(Login,LoginHash,Senha,IsADM,IsRH,PublicId,TrocarSenha) VALUES (?,?,?,?,?,?,0)').run(encrypt(email),loginIndex(email),hash,adm,rh,randomPublicId()));

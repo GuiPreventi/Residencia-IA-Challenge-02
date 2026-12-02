@@ -38,7 +38,7 @@ npm.cmd run index-rag
 
 ## Contas locais de teste
 
-`npm.cmd run seed` cria ADM, RH e usuário padrão com senhas aleatórias. As credenciais ficam em `.runtime/test-logins.txt`, ignorado pelo Git. O seed não envia e-mails, não adiciona avaliações ou equipes e não altera contas já existentes.
+`npm.cmd run seed` cria ADM, RH e usuário padrão com senhas aleatórias. As credenciais ficam em `.runtime/test-logins.txt`, ignorado pelo Git. O seed não envia e-mails, não adiciona avaliações ou equipes e não altera contas já existentes. Se já houver um ADM ativo, a conta administrativa de teste não será criada novamente.
 
 ## Perfis
 
