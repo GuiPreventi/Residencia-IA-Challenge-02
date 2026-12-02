@@ -23,7 +23,7 @@ npm.cmd run dev
 
 `npm.cmd run dev` inicia o sistema, a API de gráficos e o Ollama em um único terminal e abre o navegador. Serviços já disponíveis são reutilizados. Ctrl+C encerra apenas os processos que esse comando iniciou. Também funciona dentro de `frontend`.
 
-O servidor tenta a próxima porta se necessário. A recarga automática fica ativa no modo `dev`; use `-- --no-open` para iniciar sem abrir o navegador. Para iniciar apenas o servidor web, use `npm.cmd run dev:web`. A API também pode ser iniciada isoladamente com `npm.cmd run graphs`.
+O servidor tenta a próxima porta se necessário. No comando `npm.cmd run dev`, alterações na API reiniciam o backend e atualizam a página; mudanças no frontend também atualizam o navegador. O navegador abre somente uma vez, mesmo após reiniciar o backend. Use `-- --no-open` para iniciar sem abrir o navegador. Para iniciar apenas o servidor web, use `npm.cmd run dev:web` (nesse comando isolado, reinicie manualmente após mudar o backend). A API também pode ser iniciada isoladamente com `npm.cmd run graphs`.
 
 O comando não instala programas, baixa modelos ou refaz a base RAG automaticamente. Se faltarem Ollama, modelo ou índice, o terminal informa a pendência e mantém login e administração disponíveis.
 

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
-import { mkdtemp, unlink, rmdir } from 'node:fs/promises';
+import { mkdtemp, unlink, rmdir, stat, utimes } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { projectRoot } from '../config.mjs';
@@ -13,7 +13,7 @@ async function serve(handler) {
   return { server, url: `http://127.0.0.1:${server.address().port}` };
 }
 
-test('Comando único inicia o app, reutiliza serviços e encerra apenas os processos próprios', { timeout: 20000 }, async () => {
+test('Comando único recarrega o backend, reutiliza serviços e encerra apenas os processos próprios', { timeout: 30000 }, async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'niksen-launcher-'));
   const graph = await serve((_req, res) => { res.setHeader('Content-Type', 'application/json'); res.end('{"status":"ok"}'); });
   const ollama = await serve((_req, res) => { res.setHeader('Content-Type', 'application/json'); res.end('{"models":[{"name":"fixture-model"}]}'); });
@@ -38,7 +38,25 @@ test('Comando único inicia o app, reutiliza serviços e encerra apenas os proce
     assert.equal(response.status, 200);
     assert.match(await response.text(), /live-reload.js/);
     assert.equal(output.includes('must-not-be-started'), false);
-    child.send({ type: 'shutdown' });
+    // Trigger an imported backend change without changing the source contents.
+    const source = path.join(projectRoot, 'backend/api.mjs');
+    const timestamps = await stat(source);
+    const countStarts = () => (output.match(/Niksen: http:\/\//g) || []).length;
+    const initialStarts = countStarts();
+    try {
+      const changed = new Date(timestamps.mtimeMs + 1000);
+      await utimes(source, timestamps.atime, changed);
+      const restartDeadline = Date.now() + 10000;
+      while (countStarts() === initialStarts && Date.now() < restartDeadline && child.exitCode === null) await new Promise(resolve => setTimeout(resolve, 100));
+      assert.ok(countStarts() > initialStarts, `O backend não reiniciou após salvar: ${output}`);
+      assert.equal((await fetch(appUrl)).status, 200);
+      assert.equal(output.includes('Abertura solicitada ao navegador'), false);
+    } finally {
+      // Shut down before restoring timestamps, which also emits a watch event.
+      if (child.connected) child.send({ type: 'shutdown' });
+      await exited;
+      await utimes(source, timestamps.atime, timestamps.mtime);
+    }
     assert.equal(await exited, 0);
     await assert.rejects(fetch(appUrl, { signal: AbortSignal.timeout(1000) }));
     assert.equal((await fetch(graph.url)).status, 200);

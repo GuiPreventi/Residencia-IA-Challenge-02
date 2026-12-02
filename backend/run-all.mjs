@@ -4,6 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { projectRoot, pythonExecutable, runtimeDir } from './config.mjs';
+import { openBrowser } from './open-browser.mjs';
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -33,6 +34,7 @@ export async function runAll(args = process.argv.slice(2)) {
   const children = new Set();
   let stopping = false;
   let app;
+  let browserOpened = args.includes('--no-open');
   let finish;
   const finished = new Promise(resolve => { finish = resolve; });
 
@@ -45,6 +47,9 @@ export async function runAll(args = process.argv.slice(2)) {
     });
     const print = chunk => {
       for (const line of String(chunk).split(/\r?\n/).filter(Boolean)) console.log(`[${name}] ${line}`);
+      // The development watcher restarts its child, so open the browser here only once.
+      const url = name === 'sistema' && String(chunk).match(/Niksen: (http:\/\/127\.0\.0\.1:\d+)/)?.[1];
+      if (url && !browserOpened) { browserOpened = true; void openBrowser(url); }
     };
     child.stdout.on('data', print);
     child.stderr.on('data', print);
@@ -125,7 +130,11 @@ export async function runAll(args = process.argv.slice(2)) {
     }
     const rag = path.resolve(projectRoot, process.env.AGENT_WORKDIR || 'backend/upstream', 'BancoDados', 'chroma.sqlite3');
     if (!fs.existsSync(rag)) console.warn('[RAG] Base ainda não indexada. Execute npm.cmd run index-rag após resolver as dependências locais.');
-    app = launch('sistema', process.execPath, [path.join(projectRoot, 'frontend/server.mjs'), ...args.filter(arg => ['--dev', '--no-open'].includes(arg))]);
+    const development = args.includes('--dev');
+    app = launch('sistema', process.execPath, [
+      ...(development ? ['--watch', '--watch-preserve-output'] : []),
+      path.join(projectRoot, 'frontend/server.mjs'), '--no-open', ...(development ? ['--dev'] : []),
+    ]);
     await finished;
   } catch (error) {
     console.error(`Não foi possível iniciar a Niksen: ${error.message}`);
