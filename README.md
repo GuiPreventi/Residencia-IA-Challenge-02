@@ -52,6 +52,8 @@ Nas equipes e nos relatórios, as contas são identificadas por IDs aleatórios 
 
 ## Branches
 
+Cada etapa de desenvolvimento deve ter sua própria branch, com commits separados por mudanças coerentes. Ajustes da mesma etapa continuam na branch correspondente; ao mudar de etapa, crie outra branch. As instruções para manter esse fluxo estão em [AGENTS.md](AGENTS.md).
+
 - `inicio-front`: interface e apresentação interativa.
 - `backend/login-permissoes`: login, sessões, usuários e equipes; baseada no front.
 - `backend/relatorios`: análises, API de gráficos e exportação; baseada na branch de login.
