@@ -1,0 +1,14 @@
+# Ambiente e cache
+.venv/
+__pycache__/
+.DS_Store
+
+# Bancos locais (nunca versionar)
+*.db
+BancoDados/
+
+# Relatórios gerados
+*.pdf
+
+# Cópias de segurança locais
+*_backup*.py

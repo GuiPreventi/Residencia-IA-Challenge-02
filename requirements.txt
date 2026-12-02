@@ -12,3 +12,8 @@ typing-extensions>=4.0.0
 # Renderização de Templates e Geração de PDF (criaDoc.py, relatorio_individual.py)
 jinja2>=3.1.0
 weasyprint>=60.0
+
+# API de gráficos do Agente 2 (api.py)
+fastapi>=0.115
+uvicorn>=0.30
+matplotlib>=3.9
