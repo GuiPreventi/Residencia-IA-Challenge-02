@@ -50,6 +50,12 @@ Não há cadastro público ou entrada demonstrativa que burle o login. Cadastros
 
 Nas equipes e nos relatórios, as contas são identificadas por IDs aleatórios persistentes. E-mails e senhas não são devolvidos nos dados de sessão ou na lista de usuários. Cada pessoa pode consultar o próprio e-mail na tela **Perfil**, junto de seu ID, perfil de acesso e equipe, e abrir a opção **Alterar senha**. O RH consulta indicadores agregados e a lista de IDs dos participantes, sem resultados individuais por ID.
 
+## Painel de análise do usuário
+
+A tela **Meu relatório** apresenta uma prévia visual baseada no modelo anterior: score geral do BAT, itens respondidos, gráfico de evolução e quatro dimensões da escuta. Os números estão identificados como exemplos e não representam uma avaliação do usuário.
+
+Nesta etapa, o painel pessoal não consulta avaliações nem gera análises. A seleção de período e a exportação ficam desativadas até a integração. Os endpoints existentes de relatórios e o painel de RH continuam disponíveis no código. O componente visual está em `frontend/personal-analysis.js`, com estilos em `frontend/personal-analysis.css`.
+
 ## Branches
 
 Cada etapa de desenvolvimento deve ter sua própria branch, com commits separados por mudanças coerentes. Ajustes da mesma etapa continuam na branch correspondente; ao mudar de etapa, crie outra branch. As instruções para manter esse fluxo estão em [AGENTS.md](AGENTS.md).
@@ -60,6 +66,7 @@ Cada etapa de desenvolvimento deve ter sua própria branch, com commits separado
 - `infra/inicializacao-unificada`: comando único para iniciar o sistema e os serviços.
 - `privacy/identificadores-usuarios`: IDs públicos, remoção de credenciais da interface e lista de participantes nos relatórios coletivos.
 - `ui/perfil-conta`: informações da própria conta e alteração de senha na tela Perfil.
+- `ui/painel-analise-usuario`: modelo visual do painel pessoal; integração dos resultados em uma próxima etapa.
 
 ## Verificação
 
