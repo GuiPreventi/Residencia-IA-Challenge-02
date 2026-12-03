@@ -52,9 +52,9 @@ Nas equipes e nos relatórios, as contas são identificadas por IDs aleatórios 
 
 ## Painel de análise do usuário
 
-A tela **Acompanhamento** apresenta uma prévia visual baseada no modelo anterior: score geral do BAT, itens respondidos, gráfico de evolução e quatro dimensões da escuta. Os números estão identificados como exemplos e não representam uma avaliação do usuário.
+A tela **Acompanhamento** consulta as avaliações do usuário autenticado salvas pelo Agente 1: score geral do BAT, itens respondidos e as quatro dimensões da escuta. Permite selecionar a avaliação e atualizar os dados, sem números ilustrativos.
 
-Nesta etapa, o painel pessoal não consulta avaliações nem gera análises. A seleção de período e a exportação ficam desativadas até a integração. Os endpoints existentes de relatórios e o painel de RH continuam disponíveis no código. O componente visual está em `frontend/personal-analysis.js`, com estilos em `frontend/personal-analysis.css`.
+O gráfico usa a API Python real, com histórico individual em ordem temporal e apenas avaliações completas até a seleção. Precisa de duas medições. Se houver respostas pendentes, o painel avisa para terminar a conversa e oculta os scores da avaliação incompleta. A geração e a exportação da análise também são bloqueadas no backend. O chat permanece como modelo visual; a coleta pelo Agente 1 precisa salvar os registros reais no banco compartilhado. Detalhes em [backend/README.md](backend/README.md).
 
 ## Branches
 

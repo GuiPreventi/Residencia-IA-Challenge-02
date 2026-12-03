@@ -1,5 +1,17 @@
 # Backend Niksen
 
+## Acompanhamento individual
+
+`GET /api/me/acompanhamento` lê somente `Avaliacao` e `Respostas` do usuário da sessão. Sem parâmetro, seleciona a avaliação mais recente por `Data, IdAvaliacao`. `?evaluation=ID` seleciona outro registro do mesmo usuário; IDs de terceiros retornam 404. A resposta contém scores gravados, contagem, opções de seleção e histórico, sem textos das respostas ou credenciais.
+
+O BAT-12 usa três itens por dimensão: Exaustão, Distanciamento Mental, Prejuízo Cognitivo e Prejuízo Emocional, conforme os nomes do módulo fornecido. Para contar um item, é necessário haver pergunta distinta dentro da dimensão, resposta não vazia e nota inteira de 1 a 5. Duplicatas não completam a conversa. O campo `ItensFaltantes` também é respeitado: enquanto sinalizar pendências, a avaliação não é concluída. Scores parciais não são exibidos como resultados finais. Os scores completos são lidos do banco, sem recalcular ou inventar notas.
+
+A API de gráficos recebe somente o histórico do titular, cronologicamente ordenado, até a avaliação selecionada, filtrando avaliações incompletas ou sem todos os scores. O envio usa `escopo=individual`. Com menos de duas medições, não chama o serviço e informa histórico insuficiente. Se a API falhar, o painel mantém os dados do banco e informa a indisponibilidade do gráfico. O gráfico individual usa a identidade verde e não inclui as faixas de referência coletiva. O fluxo de RH permanece separado.
+
+Geração e exportação de análise individual exigem todos os itens e scores gravados. Avaliações incompletas retornam 409 antes de chamar o gráfico ou o Agente 2. Não há migração de schema nesta etapa.
+
+O módulo Python `upstream/database.py` agora resolve `NIKSEN_DB_PATH` em relação à raiz do projeto, com padrão `.runtime/burnout_prototype.db`, igual ao backend web. Exporte essa variável também no processo do Agente 1 se usar um caminho personalizado. Bancos antigos não são movidos automaticamente. O chat ainda é uma prévia visual: a coleta real deve gravar no banco compartilhado; ao abrir Acompanhamento ou usar Atualizar dados, os registros são consultados novamente.
+
 Node serve a API e o front no mesmo endereço. O banco é SQLite com o schema fornecido em `database (2).py`, preservado em `upstream/database.py`. Requer Node 24.13+.
 
 ## Permissões
