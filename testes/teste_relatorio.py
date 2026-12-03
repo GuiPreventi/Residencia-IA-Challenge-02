@@ -1,17 +1,22 @@
 """Cria uma equipe com dados FICTÍCIOS no banco para testar o Agente 2 sem precisar conversar com o Agente 1.
 
 Uso (você escolhe o nome da equipe):
-    python teste_relatorio.py "Equipe Vendas"
+    python -m testes.teste_relatorio "Equipe Vendas"
 Depois gere o relatório pelo nome:
-    python comunicacao_agentes.py --equipe "Equipe Vendas"
+    python main.py --equipe "Equipe Vendas"
 
 Não apaga nada do banco: só acrescenta a equipe de teste.
 """
 
+from pathlib import Path
 import statistics
 import sys
 
-from database import (
+RAIZ = Path(__file__).resolve().parent.parent
+if str(RAIZ) not in sys.path:
+    sys.path.insert(0, str(RAIZ))
+
+from banco.database import (
     _calcular_sem,
     criar_equipe,
     criar_usuario,
@@ -89,7 +94,7 @@ def main() -> None:
         )
 
     print(f'Equipe "{nome}" criada com dados fictícios (ID {id_equipe}).')
-    print(f'Agora rode: python comunicacao_agentes.py --equipe "{nome}"')
+    print(f'Agora rode: python main.py --equipe "{nome}"')
 
 
 if __name__ == "__main__":

@@ -1,14 +1,23 @@
 # Ambiente e cache
 .venv/
 __pycache__/
+*.py[cod]
 .DS_Store
 
 # Bancos locais (nunca versionar)
 *.db
+*.db-wal
+*.db-shm
 BancoDados/
 
 # Relatórios gerados
 *.pdf
+relatorios/
+
+# Logs de benchmark e auditoria
+benchmarks/logs_benchmark/
+logs_benchmark/
+*.log
 
 # Cópias de segurança locais
 *_backup*.py

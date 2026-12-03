@@ -6,25 +6,49 @@ Projeto acadêmico (**Challenge 2 — Agente Inteligente, PUC-Campinas**) para c
 
 ---
 
+## Estrutura de Pastas
+
+```text
+.
+├── main.py                      # Ponto de entrada principal (orquestrador LangGraph)
+├── agentes/
+│   ├── agente1.py               # Agente 1: entrevista conversacional BAT-12 e persistência
+│   ├── criaDoc.py               # Agente 2: RAG, análise LLM e geração de PDF (equipe/individual)
+│   └── comunicacao_agentes.py   # Grafo LangGraph (Agente 1 -> SQLite -> Agente 2)
+├── banco/
+│   └── database.py              # Schema SQLite, cálculos de SEM, histórico e consultas
+├── rag/
+│   ├── ingestao.py              # Indexação dos documentos de ./Documentos no ChromaDB
+│   └── rag.py                   # Busca semântica com limiar de similaridade e filtro por tema
+├── graficos/
+│   ├── api.py                   # API FastAPI independente para geração de gráficos
+│   └── cliente_graficos.py      # Cliente HTTP para a API de gráficos
+├── testes/
+│   └── teste_relatorio.py       # Cria uma equipe fictícia no SQLite para testar o Agente 2
+├── Documentos/                  # Base documental em Markdown (BAT-12, intervenções e NR-01)
+├── requirements.txt             # Dependências Python do projeto
+└── .gitignore
+```
+
+---
+
 ## Arquitetura do Projeto
 
-O sistema é composto por dois agentes de IA local (executados via **Ollama**) integrados por um banco **SQLite**, uma base de conhecimento vetorial (**ChromaDB / RAG**) e um orquestrador em **LangGraph**:
+O sistema é composto por dois agentes de IA local (suporte a servidor OpenAI-compatible como **Bonsai 2.5 27B** via `llama-server` ou **Ollama**) integrados por um banco **SQLite**, uma base vetorial (**ChromaDB / RAG**) e um orquestrador em **LangGraph**:
 
-1. **Agente 1 — Coletor BAT-12 (`agente1.py`):** conduz uma conversa livre e anônima no terminal cobrindo os 12 itens do BAT-12 (Exaustão, Distanciamento Mental, Prejuízo Cognitivo e Prejuízo Emocional), aplica travas de validação e protocolo de risco, e salva os scores e registros no SQLite (`burnout_prototype.db`).
-2. **Base de Conhecimento / RAG (`ingestao.py` e `rag.py`):** indexa os documentos de referência em `./Documentos` (pilares do BAT, metodologia, playbook de intervenções e NR-01) no ChromaDB (`./BancoDados`) usando o modelo de embeddings `intfloat/multilingual-e5-small`.
-3. **Agente 2 — Analista e Gerador de Relatório (`criaDoc.py`):** consulta os dados consolidados da equipe no SQLite, recupera o contexto técnico via RAG, aciona opcionalmente a API externa de gráficos (`cliente_graficos.py`), gera a análise estruturada com Pydantic e exporta o relatório completo em PDF (`Jinja2` + `WeasyPrint`).
-4. **Orquestrador (`comunicacao_agentes.py`):** executa o fluxo ponta a ponta (`Agente 1 -> SQLite -> Agente 2`) usando **LangGraph**.
+1. **Agente 1 — Coletor BAT-12 (`agentes/agente1.py`):** conduz uma conversa livre e anônima no terminal cobrindo os 12 itens do BAT-12 (Exaustão, Distanciamento Mental, Prejuízo Cognitivo e Prejuízo Emocional), aplica travas de validação e protocolo de risco, e salva os registros no SQLite (`burnout_prototype.db`).
+2. **Base de Conhecimento / RAG (`rag/ingestao.py` e `rag/rag.py`):** indexa os documentos de referência em `./Documentos` no ChromaDB (`./BancoDados`) usando o modelo de embeddings `intfloat/multilingual-e5-small`.
+3. **Agente 2 — Analista e Gerador de Relatório (`agentes/criaDoc.py`):** consulta os dados da equipe ou avaliação individual no SQLite, recupera o contexto técnico via RAG, aciona opcionalmente a API de gráficos (`graficos/cliente_graficos.py`), gera a análise estruturada com Pydantic e exporta o relatório completo em PDF (`Jinja2` + `WeasyPrint`) em `relatorios/`.
+4. **Orquestrador (`main.py` / `agentes/comunicacao_agentes.py`):** executa o fluxo ponta a ponta (`Agente 1 -> SQLite -> Agente 2`) usando **LangGraph**.
 
 ---
 
 ## Pré-requisitos
 
 - **Python 3.10 ou superior**
-- **Ollama** instalado ([ollama.com](https://ollama.com/))
-- **Modelo LLM baixado no Ollama:**
-  ```bash
-  ollama pull hf.co/bartowski/Qwen_Qwen3-8B-GGUF:Q3_K_M
-  ```
+- **Servidor LLM local:**
+  - **OpenAI-compatible (padrão, ex. Bonsai 2.5 27B via `llama-server`):** ativo em `http://127.0.0.1:8080/v1`
+  - **Ou Ollama (`LLM_BACKEND=ollama`):** com modelo baixado (ex.: `ollama pull hf.co/bartowski/Qwen_Qwen3-8B-GGUF:Q3_K_M`)
 - **Bibliotecas nativas do sistema para o WeasyPrint** (necessárias para gerar PDF):
   - **Linux (Ubuntu/Debian):**
     ```bash
@@ -32,7 +56,11 @@ O sistema é composto por dois agentes de IA local (executados via **Ollama**) i
     sudo apt-get install -y libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b libgdk-pixbuf-2.0-0 libffi-dev shared-mime-info
     ```
   - **Windows:** instale o GTK3/Pango seguindo a [documentação oficial do WeasyPrint](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html#windows).
-- *(Opcional)* **API externa de gráficos** disponível em `http://127.0.0.1:8000` (endpoint `POST /graficos/evolucao-score`). Se a API não estiver no ar, o Agente 2 trata a falha automaticamente e gera o PDF normalmente sem o gráfico de evolução.
+- *(Opcional)* **API de gráficos** rodando em `http://127.0.0.1:8000`:
+  ```bash
+  uvicorn graficos.api:app --reload
+  ```
+  Se a API não estiver no ar, o Agente 2 trata a falha automaticamente e gera o PDF normalmente sem a imagem do gráfico.
 
 ---
 
@@ -55,35 +83,25 @@ O sistema é composto por dois agentes de IA local (executados via **Ollama**) i
    pip install -r requirements.txt
    ```
 
-3. **Certifique-se de que o servidor Ollama está rodando e o modelo foi baixado:**
-   ```bash
-   ollama serve
-   ```
-   Em outro terminal:
-   ```bash
-   ollama pull hf.co/bartowski/Qwen_Qwen3-8B-GGUF:Q3_K_M
-   ```
-
 ---
 
 ## Preparação Inicial (RAG e Banco de Dados)
 
 ### 1. Indexar os documentos do RAG
-Execute a ingestão para popular a base vetorial em `./BancoDados` a partir dos arquivos em `./Documentos`:
+Execute a ingestão a partir da raiz do projeto para popular `./BancoDados` com os arquivos de `./Documentos`:
 ```bash
-python ingestao.py
+python -m rag.ingestao
 ```
-> Na primeira execução, o modelo de embeddings `intfloat/multilingual-e5-small` será baixado automaticamente (executado em CPU para preservar a VRAM da GPU para o LLM).
 
 Para testar a recuperação semântica isoladamente (sem chamar o LLM):
 ```bash
-python rag.py
+python -m rag.rag
 ```
 
 ### 2. Inicializar o banco SQLite
-O banco `burnout_prototype.db` é criado automaticamente ao rodar os scripts, mas você também pode inicializá-lo manualmente:
+O banco `burnout_prototype.db` é criado automaticamente ao rodar os scripts, mas também pode ser inicializado manualmente:
 ```bash
-python database.py
+python -m banco.database
 ```
 
 ---
@@ -91,53 +109,55 @@ python database.py
 ## Como Executar
 
 ### Opção 1: Fluxo Completo com LangGraph (Recomendado)
-Executa o **Agente 1** (conversa no terminal) e, ao finalizar a coleta, aciona automaticamente o **Agente 2** para gerar o PDF da equipe:
+Executa o **Agente 1** (conversa no terminal) e, ao finalizar a coleta, aciona automaticamente o **Agente 2**:
 ```bash
-python comunicacao_agentes.py
+python main.py
 ```
 
-Argumentos opcionais:
+Exemplos de argumentos opcionais:
 ```bash
-# Pula a coleta do Agente 1 e gera direto o PDF da equipe com ID 1
-python comunicacao_agentes.py --equipe 1
+# Pula a coleta do Agente 1 e gera direto o PDF da equipe (por nome ou ID)
+python main.py --equipe "Equipe Vendas"
 
-# Define um caminho customizado para o banco SQLite e a pasta de saída dos PDFs
-python comunicacao_agentes.py --banco ./burnout_prototype.db --saida ./relatorios
+# Fluxo completo gerando relatório individual ao final da coleta
+python main.py --modo individual
+
+# Gera direto o relatório individual de uma avaliação ou usuário específico
+python main.py --modo individual --avaliacao-id 1
+python main.py --modo individual --usuario membro_01
 ```
 
-### Opção 2: Executar os Agentes Separadamente
+### Opção 2: Executar os Módulos Separadamente
 
 - **Somente Agente 1 (Coleta BAT-12):**
   ```bash
-  python agente1.py
+  python -m agentes.agente1
   ```
 
-- **Somente Agente 2 (Geração do Relatório PDF da Equipe):**
+- **Somente Agente 2 (Relatórios PDF, listagem e reprodução):**
   ```bash
-  # Abre menu interativo no terminal para escolher a equipe
-  python criaDoc.py
+  # Abre menu interativo (equipe ou individual)
+  python -m agentes.criaDoc
 
-  # Ou informa diretamente o ID da equipe no SQLite
-  python criaDoc.py --equipe 1
+  # Relatório de equipe ou individual direto por argumento
+  python -m agentes.criaDoc --equipe 1
+  python -m agentes.criaDoc --usuario membro_01
+  python -m agentes.criaDoc --avaliacao 1
+
+  # Listar e recriar relatórios salvos no banco
+  python -m agentes.criaDoc --relatorios
+  python -m agentes.criaDoc --recriar Equipe_Vendas_2026-12
   ```
-  O PDF é salvo como `relatorio_<Nome_da_Equipe>_<YYYY-MM-DD>.pdf`.
 
 ---
 
-## Scripts Auxiliares e Testes
+## Testes
 
-- **Popular o banco com dados fictícios** *(útil para testar o Agente 2 rapidamente; recria `burnout_prototype.db` do zero com 1 equipe, histórico e 3 membros)*:
-  ```bash
-  python populaDataset.py
-  ```
-- **Limpar e recriar o banco SQLite vazio:**
-  ```bash
-  python LimpaDB.py
-  ```
-- **Executar o teste de integração ponta a ponta** *(simula uma conversa completa do Agente 1 na equipe dedicada `equipe_teste_integracao`, valida o SQLite e gera o PDF pelo Agente 2 sem apagar dados existentes)*:
-  ```bash
-  python teste_integracao.py
-  ```
+Para criar uma equipe fictícia no SQLite e testar a geração do relatório pelo Agente 2 sem precisar passar pelo Agente 1:
+```bash
+python -m testes.teste_relatorio "Equipe Vendas"
+python main.py --equipe "Equipe Vendas"
+```
 
 ---
 
@@ -145,30 +165,10 @@ python comunicacao_agentes.py --banco ./burnout_prototype.db --saida ./relatorio
 
 | Variável | Padrão | Descrição |
 | :--- | :--- | :--- |
-| `LOCAL_MODEL` | `hf.co/bartowski/Qwen_Qwen3-8B-GGUF:Q3_K_M` | Modelo Ollama utilizado pelo Agente 1 |
-| `OLLAMA_URL` | `http://localhost:11434` | Endereço do servidor Ollama (Agente 1) |
-| `CONTEXTO_LOCAL` | `8192` | Tamanho da janela de contexto (`num_ctx`) do Agente 1 |
-| `PERIODO` | `trimestre` | Formato do período salvo nas avaliações: `trimestre` (ex.: `2026-T4`) ou `mes` (ex.: `2026-11`) |
-| `GRAFICOS_API_URL` | `http://127.0.0.1:8000` | URL base da API externa de geração de gráficos |
-| `PASTA_DADOS` | `dados` | Pasta de saída para logs quando `MODO_AUDITORIA=True` no Agente 1 |
-
----
-
-## Estrutura de Arquivos
-
-| Arquivo / Pasta | Descrição |
-| :--- | :--- |
-| `comunicacao_agentes.py` | Orquestrador LangGraph (`Agente 1 -> SQLite -> Agente 2`) |
-| `agente1.py` | Agente 1 — entrevista conversacional BAT-12, validações e persistência |
-| `criaDoc.py` | Agente 2 — consulta RAG, chamada ao LLM com Tool Calling e geração do PDF da equipe |
-| `database.py` | Schema e operações de leitura/escrita no SQLite (`burnout_prototype.db`) |
-| `ingestao.py` | Indexação dos documentos de `./Documentos` no ChromaDB (`./BancoDados`) |
-| `rag.py` | Módulo de busca semântica com limiar de similaridade e filtro por tema |
-| `cliente_graficos.py` | Cliente HTTP para a API externa de gráficos de evolução temporal |
-| `relatorio_individual.py` | Template e gerador de PDF individual experimental |
-| `populaDataset.py` | Popula o SQLite com dados sintéticos para testes |
-| `LimpaDB.py` | Remove o banco SQLite atual e recria as tabelas vazias |
-| `teste_integracao.py` | Teste automatizado ponta a ponta (`Agente 1 -> SQLite -> Agente 2`) |
-| `Documentos/` | Base documental em Markdown (BAT, intervenções e NR-01) usada pelo RAG |
-| `BancoDados/` | Armazenamento persistente do ChromaDB gerado por `ingestao.py` |
-| `requirements.txt` | Dependências Python do projeto |
+| `LLM_BACKEND` | `openai` | Backend dos agentes: `openai` (OpenAI-compatible) ou `ollama` |
+| `OPENAI_BASE_URL` | `http://127.0.0.1:8080/v1` | URL do servidor OpenAI-compatible (ex.: `llama-server`) |
+| `LOCAL_MODEL` | `bonsai` (`openai`) / `hf.co/bartowski/Qwen_Qwen3-8B-GGUF:Q3_K_M` (`ollama`) | Nome do modelo utilizado pelos agentes |
+| `OLLAMA_URL` | `http://localhost:11434` | Endereço do servidor Ollama (quando `LLM_BACKEND=ollama`) |
+| `CONTEXTO_LOCAL` | `24576` | Tamanho da janela de contexto do Agente 1 |
+| `PERIODO` | `trimestre` | Formato do período salvo nas avaliações: `trimestre` ou `mes` |
+| `GRAFICOS_API_URL` | `http://127.0.0.1:8000` | URL base da API de geração de gráficos |
