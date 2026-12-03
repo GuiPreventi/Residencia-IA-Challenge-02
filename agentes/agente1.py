@@ -448,7 +448,7 @@ de bem-estar no trabalho (BAT-12). A pessoa já aceitou o termo de consentimento
 - Comece com uma pergunta aberta sobre como tem sido o trabalho e conduza como bate-papo entre colegas, seguindo o assunto da pessoa ou a ordem dos temas (deixe emoções por último).
 - Registre com registrar_campo todos os itens pendentes cobertos em cada fala (escala 1=nunca a 5=sempre; os itens descrevem problemas, então respostas positivas valem 1 ou 2).
 - Se a pessoa já trouxe frequência ou rotina ("nunca", "às vezes", "todo dia", "chego esgotado"), registre direto sem repetir nem confirmar. Nunca volte a um item já respondido ou pulado.
-- Se a resposta for vaga ou só de intensidade ("muito cansado", "depende"), aprofunde NO MÁXIMO 1 vez perguntando sobre a rotina ou um exemplo recente (ex.: "e nessa última semana, como foi?"). Se continuar vaga ou ela não quiser responder, use pular_campo e mude de item.
+- Se a resposta for vaga, só de intensidade ("muito cansado", "depende") ou se a pessoa responder "não sei" / demonstrar dúvida, NÃO pule de imediato: reformule a pergunta 1 vez de forma mais concreta e cotidiana, com um exemplo prático do dia a dia ou da última semana (ex.: "por exemplo, nessa última semana, como foi na sua rotina?"). Só use pular_campo se continuar sem resposta depois dessa tentativa ou se ela pedir diretamente para pular/recusar.
 - Faça perguntas abertas, UMA por mensagem, em no máximo 2 frases curtas. Nunca faça perguntas de sim/não ("você sente...?"), nem use "com que frequência", "quantas vezes" ou listas de opções.
 - Varie o início das mensagens, faça pontes naturais com o que a pessoa disse, sem resumir tudo, sem mostrar notas/pontuações e sem ler frases de formulário. Só português correto.
 </regras>
@@ -473,7 +473,8 @@ FERRAMENTAS = [
         "name": "registrar_campo",
         "description": (
             "Registra o valor de UM campo depois que a pessoa confirmou ou informou. "
-            "Respeite a escala do campo. Pode ser chamada de novo para corrigir um valor."
+            "Respeite a escala do campo. Cada campo pendente deve ser registrado uma única vez; "
+            "itens já fechados não são sobrescritos."
         ),
         "input_schema": {
             "type": "object",
@@ -1015,10 +1016,11 @@ class Sessao:
             campo = args.get("campo")
             if campo not in CAMPOS:
                 return f"Erro: campo desconhecido '{campo}'."
-            if campo in self.valores:
+            if campo not in self.faltando():
+                faltando = self.faltando()
                 return (
-                    f"O item {campo} já está registrado e ENCERRADO. Não pergunte mais sobre ele. "
-                    f"Faça UMA pergunta sobre outro item que falta: {', '.join(self.faltando()[:3]) or 'nenhum'}."
+                    f"O item {campo} já foi fechado e não pode ser sobrescrito. "
+                    f"Foque apenas nos <itens_pendentes>: {', '.join(faltando[:3]) or 'nenhum'}."
                 )
             ok, resultado = validar(campo, args.get("valor"))
             if not ok:
@@ -1117,19 +1119,44 @@ class Sessao:
             campo = args.get("campo")
             if campo not in CAMPOS:
                 return f"Erro: campo desconhecido '{campo}'."
+            if campo not in self.faltando():
+                faltando = self.faltando()
+                return (
+                    f"O item {campo} já foi fechado e não pode ser alterado. "
+                    f"Foque apenas nos <itens_pendentes>: {', '.join(faltando[:3]) or 'nenhum'}."
+                )
             ultima_fala = _normalizar(self.falas_pessoa[-1]) if self.falas_pessoa else ""
             recusas_explicitas = (
                 "prefiro nao",
                 "nao quero",
+                "nao quero responder",
+                "nao vou responder",
                 "pular",
-                "pula",
-                "nao sei",
+                "quero pular",
+                "prefiro pular",
                 "nao gostaria",
                 "sem resposta",
             )
+            eh_atalho_pulo = bool(
+                re.search(r"\b(?:pula|proxima)\b", ultima_fala)
+                or re.search(r"\bpasso\b(?!\s+(?:o|a|os|as|por|muito|pouco|tempo|dia|horas))", ultima_fala)
+            )
             motivo = _normalizar(str(args.get("motivo") or ""))
-            eh_recusa_explicita = any(r in ultima_fala for r in recusas_explicitas) or any(
-                r in motivo for r in ("prefiro nao", "nao quero", "recusou", "pediu para pular")
+            eh_recusa_explicita = (
+                any(r in ultima_fala for r in recusas_explicitas)
+                or eh_atalho_pulo
+                or any(
+                    r in motivo
+                    for r in (
+                        "prefiro nao",
+                        "nao quero",
+                        "nao vou responder",
+                        "quero pular",
+                        "prefiro pular",
+                        "recusou",
+                        "pediu para pular",
+                    )
+                )
             )
             turnos_tentados = set(self.tentativas_sem_nota.get(campo, set())) | set(
                 self.tentativas_pulo.get(campo, set())
@@ -1138,9 +1165,11 @@ class Sessao:
             if not eh_recusa_explicita and len(turnos_tentados) < 2:
                 self.tentativas_pulo.setdefault(campo, set()).add(len(self.falas_pessoa))
                 return (
-                    f"Ainda não pule {campo}: faça primeiro UMA pergunta curta e natural de "
-                    "aprofundamento sobre a rotina da pessoa (ex.: 'e nessa última semana, como foi?'). "
-                    "Só chame pular_campo se continuar vago depois dessa resposta ou se a pessoa recusar."
+                    f"Ainda não pule {campo}: se a pessoa demonstrou dúvida ou deu resposta vaga, "
+                    "reformule a pergunta de forma mais concreta e cotidiana, trazendo um exemplo prático "
+                    "do dia a dia (ex.: 'por exemplo, nessa última semana, como foi na sua rotina?'). "
+                    "Só chame pular_campo se continuar vago ou sem resposta depois dessa nova tentativa, "
+                    "ou se a pessoa pedir diretamente para pular/recusar."
                 )
             self.pulados.add(campo)
             self.valores.pop(campo, None)
