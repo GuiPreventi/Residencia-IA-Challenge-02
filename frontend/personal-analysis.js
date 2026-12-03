@@ -18,7 +18,7 @@ function personalMarkup(context,result){
   const progress=a?a.itens_respondidos/12:0;
   const warning=!a?'Seu acompanhamento começa após a conversa. Ainda não há avaliações registradas para o seu acesso.':!a.completa?`Você respondeu ${a.itens_respondidos} de 12 itens. Termine a conversa e responda todos os itens para a análise ser concluída.`:!a.pronta?'As respostas estão completas. Aguarde o Agente 1 salvar o score geral e os scores das quatro dimensões.':null;
   return `<div class="personal-analysis">
-    <div class="section-heading"><div><span class="eyebrow">O cuidado em perspectiva</span><h1>Acompanhamento</h1><p>Seu bem-estar no trabalho, a partir das suas avaliações.</p></div><span class="analysis-sync" role="status">Atualização automática ativa</span></div>
+    <div class="section-heading"><div><span class="eyebrow">O cuidado em perspectiva</span><h1>Acompanhamento</h1><p>Seu bem-estar no trabalho, a partir das suas avaliações.</p></div><span class="analysis-sync" role="status" hidden></span></div>
     ${warning?`<div class="portal-warning" role="status"><p>${e(warning)}</p>${!a||!a.completa?'<button type="button" class="text-button" data-portal="nav" data-view="chat">Ir para a conversa</button>':''}</div>`:''}
     <div class="dashboard-toolbar analysis-toolbar"><label for="analysis-period">Avaliação<select id="analysis-period" ${!a?'disabled':''}>${result.avaliacoes.length?result.avaliacoes.map(row=>`<option value="${row.id}" ${row.id===a?.id?'selected':''}>${e(row.data)} · Avaliação ${row.id}${!row.completa?' · Incompleta':''}</option>`).join(''):'<option>Nenhuma avaliação registrada</option>'}</select></label><span class="analysis-identity">Seu ID <code class="public-id">${e(session.publicId)}</code></span></div>
     <div class="metric-grid"><section class="metric"><span>Score geral do BAT</span><strong>${number(a?.score_geral)}<small> / 5</small></strong><div class="progress" aria-hidden="true"><span style="transform:scaleX(${(a?.score_geral||0)/5})"></span></div><p>${a?.pronta?'Score registrado pelo Agente 1':'Disponível após a avaliação completa'}</p></section><section class="metric"><span>Itens respondidos</span><strong>${a?.itens_respondidos||0}<small> / 12</small></strong><div class="progress" aria-hidden="true"><span style="transform:scaleX(${progress})"></span></div><p>${a?.completa?'Todos os itens foram respondidos':'Conclua todas as respostas da conversa'}</p></section></div>
@@ -33,7 +33,7 @@ export function mountPersonalAnalysis(context){
   let panel=document.querySelector('.personal-analysis'),stopped=false,timer,busy=false;
   if(!panel||!latest)return;
   let version=latest.version,chartError=!!latest.erro_grafico,retryAt=Date.now()+30000;
-  const status=text=>{const label=panel.querySelector('.analysis-sync');if(label&&label.textContent!==text)label.textContent=text;};
+  const status=text=>{const label=panel.querySelector('.analysis-sync');if(label){label.hidden=!text;if(label.textContent!==text)label.textContent=text;}};
   async function update(){
     if(stopped||busy||!panel.isConnected||document.hidden)return;
     busy=true;
@@ -50,7 +50,7 @@ export function mountPersonalAnalysis(context){
         panel.replaceWith(template.content.firstElementChild);panel=document.querySelector('.personal-analysis');
         latest=next;version=next.version;chartError=!!next.erro_grafico;retryAt=Date.now()+30000;
       }
-      status('Atualização automática ativa');
+      status('');
     }catch(error){
       if(stopped||!panel.isConnected)return;
       status(error.status===401?'Sessão expirada. Entre novamente.':'Sem conexão. Tentando atualizar novamente…');
