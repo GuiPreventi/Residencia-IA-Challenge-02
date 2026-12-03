@@ -56,13 +56,14 @@ async function adminView() {
 }
 function teamOptions(current) { return `<option value="">Sem equipe</option>`+teams.map(t=>`<option value="${t.id}" ${t.id===current?'selected':''}>${ui.escape(t.nome)}</option>`).join(''); }
 export async function render() {
+  reportViews?.unmount?.();
   const version=++renderVersion;
   const app=$('#app');
   const links=session.mustChangePassword?[['profile','user','Perfil']]:[['chat','chat','Conversa'],['mine','user','Acompanhamento'],...(session.isADM?[['admin','grid','Usuários e equipes']]:[]),...(session.isRH&&!session.isADM?[['rh','grid','Relatórios de equipes']]:[]),['profile','user','Perfil']];
   app.innerHTML=`<div class="workspace"><aside class="sidebar"><span class="brand-button">${ui.logo}</span><span class="workspace-label">Seu espaço Niksen</span><nav aria-label="Navegação principal">${links.map(([key,i,name])=>`<button class="nav-item ${key===view?'active':''}" data-portal="nav" data-view="${key}" ${key===view?'aria-current="page"':''}>${ui.icon(i)}<span>${name}</span></button>`).join('')}</nav><div class="sidebar-note">${ui.icon('shield')}<strong>Acesso protegido.</strong><p>${session.isADM?'Administração de usuários e equipes.':session.isRH?'Indicadores coletivos e seu relatório pessoal.':'Somente seus próprios resultados.'}</p></div><button type="button" class="sidebar-profile" data-portal="nav" data-view="profile" aria-label="Abrir meu perfil"><span class="avatar">${ui.icon('user')}</span><span><strong>${ui.escape(session.publicId)}</strong><small>${session.isADM?'ADM':session.isRH?'RH':'Usuário'}</small></span></button></aside><div class="workspace-body"><header class="topbar"><span>Seu espaço de cuidado</span><button class="text-button" data-portal="logout">${ui.icon('exit')} Sair</button></header><main id="main" class="portal-main" tabindex="-1"><p id="portal-notice" role="status" aria-live="polite">${ui.escape(notice)}</p><div id="portal-content"><p>Carregando…</p></div></main></div></div>`;
   try {
     const content=view==='chat'?renderChatPreview(portalContext()):view==='profile'?await profileView():view==='admin'?await adminView():reportViews?await reportViews.renderView(view,portalContext()):'<div class="section-heading"><div><h1>Acompanhamento</h1><p>Nenhuma análise disponível.</p></div></div>';
-    if(version===renderVersion&&$('#portal-content'))$('#portal-content').innerHTML=content;
+    if(version===renderVersion&&$('#portal-content')){$('#portal-content').innerHTML=content;reportViews?.mount?.(view,portalContext());}
   } catch(error) { if(version===renderVersion&&$('#portal-content'))$('#portal-content').innerHTML=`<p class="portal-error" role="alert">${ui.escape(error.message)}</p>`; }
 }
 document.addEventListener('click',async event=>{
@@ -71,7 +72,7 @@ document.addEventListener('click',async event=>{
   try {
     if(action==='chat-prompt'||action==='chat-reset')handleChatPreviewClick(action,button);
     if(action==='nav'){reportViews?.reset();view=button.dataset.view;notice='';draft=null;await render();$('#main').focus();window.scrollTo(0,0);}
-    if(action==='logout'){await request('/logout',{method:'POST',body:{}});session=null;csrf='';ui.onExit();}
+    if(action==='logout'){await request('/logout',{method:'POST',body:{}});reportViews?.unmount?.();session=null;csrf='';ui.onExit();}
     if(action==='close')closeDialog();
     if(action==='new-team'||action==='edit-team'){const t=teams.find(t=>t.id===Number(key));dialog(t?'Editar equipe':'Criar equipe',`<form id="portal-team" data-id="${t?.id||''}"><label for="team-name">Nome da equipe</label><input id="team-name" name="nome" required maxlength="120" value="${ui.escape(t?.nome||'')}"><button class="primary">Salvar equipe</button></form>`);}
     if(action==='delete-team')dialog('Excluir equipe?',`<p>Os membros ficarão sem equipe. Os relatórios e as avaliações históricas serão preservados.</p><button class="primary" data-portal="confirm-delete-team" data-id="${key}">Excluir equipe</button>`);
