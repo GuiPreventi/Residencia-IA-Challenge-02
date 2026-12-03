@@ -52,7 +52,7 @@ Nas equipes e nos relatórios, as contas são identificadas por IDs aleatórios 
 
 ## Painel de análise do usuário
 
-A tela **Meu relatório** apresenta uma prévia visual baseada no modelo anterior: score geral do BAT, itens respondidos, gráfico de evolução e quatro dimensões da escuta. Os números estão identificados como exemplos e não representam uma avaliação do usuário.
+A tela **Acompanhamento** apresenta uma prévia visual baseada no modelo anterior: score geral do BAT, itens respondidos, gráfico de evolução e quatro dimensões da escuta. Os números estão identificados como exemplos e não representam uma avaliação do usuário.
 
 Nesta etapa, o painel pessoal não consulta avaliações nem gera análises. A seleção de período e a exportação ficam desativadas até a integração. Os endpoints existentes de relatórios e o painel de RH continuam disponíveis no código. O componente visual está em `frontend/personal-analysis.js`, com estilos em `frontend/personal-analysis.css`.
 
@@ -76,3 +76,7 @@ npm.cmd test
 ```
 
 Endpoints, alterações no SQLite, fontes e pré-requisitos: [backend/README.md](backend/README.md).
+
+### Modelo do chat
+
+A opção **Conversa** apresenta o modelo visual do chat anterior. As sugestões preenchem o campo e Nova conversa limpa o texto. O envio fica desativado: não há chamadas de IA, mensagens salvas ou alterações no banco nesta etapa. O modelo está em `frontend/chat-preview.js`.
