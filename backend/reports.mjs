@@ -4,6 +4,7 @@ import { transaction } from './database.mjs';
 import { chart, pythonBridge } from './integrations.mjs';
 import { personalSnapshot, teamSnapshot, redactEmails } from './privacy.mjs';
 import { userAssessments, assessmentState } from './accompaniment.mjs';
+import { createHash } from 'node:crypto';
 
 const parse = (value,fallback={}) => value ? JSON.parse(value) : fallback;
 const mean = values => values.length ? values.reduce((a,b)=>a+b,0)/values.length : null;
@@ -37,6 +38,16 @@ function aggregate(db,team,period) {
 }
 
 export function createReports({ getChart=chart, bridge=pythonBridge }={}) {
+  const chartCache=new Map();
+  const revision=evaluations=>createHash('sha256').update(JSON.stringify(evaluations)).digest('hex');
+  function personalChart(userId,history) {
+    const key=userId+':'+revision(history),now=Date.now();
+    for(const [id,entry] of chartCache)if(entry.until<=now)chartCache.delete(id);
+    if(chartCache.has(key))return chartCache.get(key).promise;
+    if(chartCache.size>=100)chartCache.delete(chartCache.keys().next().value);
+    const promise=Promise.resolve().then(()=>getChart(history,true)).catch(error=>{if(chartCache.get(key)?.promise===promise)chartCache.delete(key);throw error;});
+    chartCache.set(key,{promise,until:now+300000});return promise;
+  }
   const generating=new Set();
   async function generate(key,work) {if(generating.has(key))fail(409,'Esta análise já está sendo gerada.');generating.add(key);try{return await work();}finally{generating.delete(key);}}
   function getTeamReport(db,key) {
@@ -52,6 +63,9 @@ export function createReports({ getChart=chart, bridge=pythonBridge }={}) {
   }
   return async ({req,res,url,user,db,data}) => {
     const p=url.pathname,method=req.method;
+    if(p==='/api/me/acompanhamento/version'&&method==='GET'){
+      json(res,200,{version:revision(userAssessments(db,user.IdUsuario))});return true;
+    }
     if(p==='/api/me/acompanhamento'&&method==='GET'){
       const evaluations=userAssessments(db,user.IdUsuario);
       const selection=url.searchParams.get('evaluation');
@@ -60,8 +74,8 @@ export function createReports({ getChart=chart, bridge=pythonBridge }={}) {
       const index=evaluations.indexOf(selected);
       const history=evaluations.slice(0,index+1).filter(a=>a.pronta).map(a=>({data:a.data,score_geral:a.score_geral})).slice(-1000);
       let grafico_b64=null,erro_grafico=null;
-      if(history.length>=2){try{grafico_b64=await getChart(history,true);}catch{erro_grafico='Não foi possível carregar o gráfico. Verifique se a API de gráficos está disponível e tente atualizar.';}}
-      json(res,200,{acompanhamento:{avaliacao:selected||null,avaliacoes:evaluations.map(a=>({id:a.id,data:a.data,completa:a.completa})),historico:history,grafico_b64,erro_grafico}});return true;
+      if(history.length>=2){try{grafico_b64=await personalChart(user.IdUsuario,history);}catch{erro_grafico='Não foi possível carregar o gráfico. Tentaremos novamente automaticamente.';}}
+      json(res,200,{acompanhamento:{version:revision(evaluations),avaliacao:selected||null,avaliacoes:evaluations.map(a=>({id:a.id,data:a.data,completa:a.completa})),historico:history,grafico_b64,erro_grafico}});return true;
     }
     if(p.startsWith('/api/rh/')) {
       if(!user.IsRH||user.IsADM)fail(403,'Relatórios de equipe são exclusivos do RH. O ADM não tem acesso.');

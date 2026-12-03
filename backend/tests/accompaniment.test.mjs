@@ -42,7 +42,25 @@ test('Ausência de avaliações produz estado vazio sem números inventados',asy
   const data=await response.json();assert.equal(data.acompanhamento.avaliacao,null);assert.deepEqual(data.acompanhamento.historico,[]);
 });
 test('Falha do gráfico preserva os dados e informa indisponibilidade',async()=>{
-  chartFails=true;const {data,status}=await get('/me/acompanhamento?evaluation=1');assert.equal(status,200);assert.equal(data.acompanhamento.avaliacao.score_geral,3);assert.match(data.acompanhamento.erro_grafico,/API/);chartFails=false;
+  db.prepare('UPDATE Avaliacao SET ScoreGeral=3.25 WHERE IdAvaliacao=1').run();
+  chartFails=true;const {data,status}=await get('/me/acompanhamento?evaluation=1');assert.equal(status,200);assert.equal(data.acompanhamento.avaliacao.score_geral,3.25);assert.ok(data.acompanhamento.erro_grafico);chartFails=false;
+  db.prepare('UPDATE Avaliacao SET ScoreGeral=3 WHERE IdAvaliacao=1').run();
+});
+test('Versão detecta apenas alterações do titular e consulta não gera gráfico; histórico igual reutiliza o gráfico',async()=>{
+  const count=charts.length;
+  const initial=await get('/me/acompanhamento/version');
+  assert.match(initial.data.version,/^[a-f0-9]{64}$/);
+  db.prepare('UPDATE Avaliacao SET ScoreGeral=4 WHERE IdUsuario=2').run();
+  assert.equal((await get('/me/acompanhamento/version')).data.version,initial.data.version);
+  assert.equal(charts.length,count);
+  await get('/me/acompanhamento?evaluation=1');await get('/me/acompanhamento?evaluation=1');
+  assert.equal(charts.length,count);
+  db.prepare('UPDATE Respostas SET Nota=3 WHERE IdAvaliacao=3 AND Pergunta=?').run('Question 0');
+  // Scores and response count did not change, so there is no visible update.
+  assert.equal((await get('/me/acompanhamento/version')).data.version,initial.data.version);
+  db.prepare('UPDATE Avaliacao SET ScoreGeral=3.5 WHERE IdAvaliacao=1').run();
+  assert.notEqual((await get('/me/acompanhamento/version')).data.version,initial.data.version);
+  await get('/me/acompanhamento?evaluation=1');assert.equal(charts.length,count+1);
 });
 test('Análise incompleta é bloqueada antes de chamar gráfico ou Agente 2',async()=>{
   const count=charts.length;assert.equal((await get('/me/evaluations/3/generate','POST')).status,409);assert.equal(charts.length,count);assert.equal(agentCalls,0);
