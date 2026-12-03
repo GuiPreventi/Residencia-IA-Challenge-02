@@ -37,6 +37,18 @@ O ID é um pseudônimo. A associação com a credencial continua no banco proteg
 
 ## Google
 
+### Recuperação de senha
+
+No login, **Esqueci minha senha** solicita o e-mail de acesso. `POST /api/password/recover` retorna a mesma mensagem para contas ativas, desativadas ou inexistentes. O envio é processado em segundo plano; erros SMTP aparecem no terminal apenas como códigos seguros. A mensagem da tela não garante entrega. Falhas de envio removem o link pendente e preservam a senha atual.
+
+O e-mail contém um link de confirmação, válido por 30 minutos. A pessoa abre o link e informa e confirma uma nova senha de 12 a 256 caracteres. `POST /api/password/reset` exige esse token e a confirmação correspondente. A troca consome todos os links da conta, encerra todas as sessões e exige um novo login. Uma troca de senha por outro fluxo também invalida os links anteriores pela versão da senha. Não há login automático.
+
+A migração automática acrescenta `RecuperacaoSenha`, para guardar apenas o hash do token, validade, estado e versão da senha, e `LimiteRecuperacao`, para persistir limites por IP e e-mail com chaves HMAC. São permitidas até 5 solicitações por IP e 3 por endereço a cada 15 minutos, e 10 tentativas de confirmação por IP nesse intervalo. Não são armazenados e-mails ou tokens em claro nessas tabelas.
+
+Configure `APP_URL` com a URL pela qual o destinatário acessa o sistema. No servidor local, se estiver vazia, a porta efetivamente utilizada é preenchida em memória na inicialização. Links para `127.0.0.1` devem ser abertos no mesmo computador que executa o projeto. Em hospedagem, use a URL HTTPS pública e a configuração SMTP já existente. O link não é derivado do cabeçalho Host. O token viaja no fragmento da URL, é removido da barra de endereço após a leitura e não fica no armazenamento do navegador.
+
+Referência: [recuperação de senha da OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html).
+
 Copie `.env.example` para `.env` na raiz. Preencha `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `CORPORATE_DOMAINS` e `APP_URL`. Padrão: `smtp.gmail.com:465`, TLS. Use uma senha de aplicativo autorizada pela política da conta, não a senha normal. Se a organização exigir OAuth/relay, esse mecanismo precisa ser configurado antes do envio.
 
 Fontes: [SMTP do Gmail](https://developers.google.com/workspace/gmail/imap/imap-smtp), [senhas de aplicativo](https://support.google.com/accounts/answer/185833).
