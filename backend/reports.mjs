@@ -3,6 +3,7 @@ import { decrypt, encrypt } from './security.mjs';
 import { transaction } from './database.mjs';
 import { chart, pythonBridge } from './integrations.mjs';
 import { personalSnapshot, teamSnapshot, redactEmails } from './privacy.mjs';
+import { userAssessments, assessmentState } from './accompaniment.mjs';
 
 const parse = (value,fallback={}) => value ? JSON.parse(value) : fallback;
 const mean = values => values.length ? values.reduce((a,b)=>a+b,0)/values.length : null;
@@ -51,6 +52,17 @@ export function createReports({ getChart=chart, bridge=pythonBridge }={}) {
   }
   return async ({req,res,url,user,db,data}) => {
     const p=url.pathname,method=req.method;
+    if(p==='/api/me/acompanhamento'&&method==='GET'){
+      const evaluations=userAssessments(db,user.IdUsuario);
+      const selection=url.searchParams.get('evaluation');
+      const selected=selection?evaluations.find(a=>a.id===id(selection)):evaluations.at(-1);
+      if(selection&&!selected)fail(404,'Avaliação não encontrada.');
+      const index=evaluations.indexOf(selected);
+      const history=evaluations.slice(0,index+1).filter(a=>a.pronta).map(a=>({data:a.data,score_geral:a.score_geral})).slice(-1000);
+      let grafico_b64=null,erro_grafico=null;
+      if(history.length>=2){try{grafico_b64=await getChart(history,true);}catch{erro_grafico='Não foi possível carregar o gráfico. Verifique se a API de gráficos está disponível e tente atualizar.';}}
+      json(res,200,{acompanhamento:{avaliacao:selected||null,avaliacoes:evaluations.map(a=>({id:a.id,data:a.data,completa:a.completa})),historico:history,grafico_b64,erro_grafico}});return true;
+    }
     if(p.startsWith('/api/rh/')) {
       if(!user.IsRH||user.IsADM)fail(403,'Relatórios de equipe são exclusivos do RH. O ADM não tem acesso.');
       if(p==='/api/rh/teams'&&method==='GET'){
@@ -83,9 +95,17 @@ export function createReports({ getChart=chart, bridge=pythonBridge }={}) {
     const mine=p.match(/^\/api\/me\/evaluations\/(\d+)(?:\/(generate|pdf|html))?$/);
     if(mine){const dados=ownData(db,user,mine[1]);const saved=db.prepare('SELECT Payload FROM RelatorioSnapshot WHERE IdAvaliacao=?').get(dados.id_avaliacao);let snapshot=personalSnapshot(saved?parse(decrypt(saved.Payload)):{dados,analise:null,fontes:[],grafico_b64:null},user.PublicId);
       if(mine[2]==='generate'&&method==='POST'){
+        const row=db.prepare('SELECT * FROM Avaliacao WHERE IdAvaliacao=? AND IdUsuario=?').get(dados.id_avaliacao,user.IdUsuario);
+        if(!assessmentState(db,row).pronta)fail(409,'Termine a conversa e responda todos os 12 itens para concluir a análise. Os scores também precisam estar salvos pelo Agente 1.');
+        const all=userAssessments(db,user.IdUsuario);const index=all.findIndex(a=>a.id===dados.id_avaliacao);
+        dados.historico=all.slice(0,index+1).filter(a=>a.pronta).map(a=>({data:a.data,score_geral:a.score_geral}));
         snapshot=await generate('own:'+dados.id_avaliacao,async()=>{const grafico_b64=await getChart(dados.historico,true);const result=await bridge({operation:'analyze',dados,grafico_b64,individual:true});const value=personalSnapshot({dados,analise:result.analise,fontes:result.fontes,grafico_b64,geradoEm:new Date().toISOString()},user.PublicId);db.prepare('INSERT INTO RelatorioSnapshot(IdAvaliacao,Payload) VALUES (?,?) ON CONFLICT(IdAvaliacao) DO UPDATE SET Payload=excluded.Payload').run(dados.id_avaliacao,encrypt(JSON.stringify(value)));return value;});json(res,200,{report:snapshot});return true;
       }
-      if(method==='GET'){if(['pdf','html'].includes(mine[2]))await download(res,snapshot,true,mine[2]);else if(!mine[2])json(res,200,{report:snapshot});else return false;return true;}
+      if(method==='GET'){
+        const state=assessmentState(db,db.prepare('SELECT * FROM Avaliacao WHERE IdAvaliacao=?').get(dados.id_avaliacao));
+        if(!state.pronta){snapshot=personalSnapshot({dados:{...dados,score_geral:state.score_geral,pilares:state.pilares},analise:null,fontes:[],grafico_b64:null},user.PublicId);if(['pdf','html'].includes(mine[2]))fail(409,'Termine a conversa e responda todos os itens antes de exportar a análise.');}
+        if(['pdf','html'].includes(mine[2]))await download(res,snapshot,true,mine[2]);else if(!mine[2])json(res,200,{report:snapshot});else return false;return true;
+      }
     }
     return false;
   };

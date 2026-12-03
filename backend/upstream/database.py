@@ -2,9 +2,13 @@ import json
 import math
 import sqlite3
 import statistics
+import os
 from pathlib import Path
 
-DB_PATH = Path("burnout_prototype.db")
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+DB_PATH = Path(os.environ.get("NIKSEN_DB_PATH") or ".runtime/burnout_prototype.db")
+if not DB_PATH.is_absolute():
+    DB_PATH = _PROJECT_ROOT / DB_PATH
 
 
 def _calcular_sem(valores: list[float]) -> float | None:
@@ -344,6 +348,7 @@ def deletar_usuario(id_usuario: int) -> None:
 
 def get_connection() -> sqlite3.Connection:
     """Abre uma conexão configurada com o SQLite."""
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row  # Permite acessar colunas pelo nome: row["NomeEquipe"]
     conn.execute("PRAGMA foreign_keys = ON;")

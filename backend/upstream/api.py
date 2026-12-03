@@ -61,8 +61,9 @@ def gerar_grafico_evolucao(pedido: PedidoGrafico) -> RespostaGrafico:
         FigureCanvasAgg(figura)
         try:
             eixo = figura.subplots()
-            eixo.plot(posicoes, scores, marker="o", color="#2b6cb0", linewidth=2.5)
-            eixo.fill_between(posicoes, scores, color="#2b6cb0", alpha=0.1)
+            cor = "#6c8561" if pedido.escopo == "individual" else "#2b6cb0"
+            eixo.plot(posicoes, scores, marker="o", color=cor, linewidth=2.5)
+            eixo.fill_between(posicoes, scores, 1, color=cor, alpha=0.1)
             # Evita sobreposição de texto em históricos longos.
             passo = max(1, (len(historico) + 7) // 8)
             marcas = list(range(0, len(historico), passo))
@@ -70,16 +71,18 @@ def gerar_grafico_evolucao(pedido: PedidoGrafico) -> RespostaGrafico:
                 marcas.append(len(historico) - 1)
             eixo.set_xticks(marcas, [datas[i] for i in marcas])
             eixo.set_ylim(1, 5)
-            eixo.axhline(2.59, color="#dd6b20", linestyle="--", linewidth=1,
-                         label="Zona de Atenção (Ref. Externa)")
-            eixo.axhline(3.02, color="#c53030", linestyle="--", linewidth=1,
-                         label="Zona Crítica (Ref. Externa)")
+            if pedido.escopo == "grupo":
+                eixo.axhline(2.59, color="#dd6b20", linestyle="--", linewidth=1,
+                             label="Zona de Atenção (Ref. Externa)")
+                eixo.axhline(3.02, color="#c53030", linestyle="--", linewidth=1,
+                             label="Zona Crítica (Ref. Externa)")
             titulo = ("Evolução Temporal do Score Geral Individual (BAT)" if pedido.escopo == "individual"
                       else "Evolução Temporal do Score Geral do Grupo (BAT)")
             eixo.set_title(titulo, fontsize=11, pad=10)
             eixo.set_ylabel("Score (1 a 5)")
             eixo.grid(axis="y", linestyle=":", alpha=0.6)
-            eixo.legend(fontsize=8, loc="upper left")
+            if pedido.escopo == "grupo":
+                eixo.legend(fontsize=8, loc="upper left")
             figura.tight_layout()
             with io.BytesIO() as buffer:
                 figura.savefig(buffer, format="png", dpi=150)
