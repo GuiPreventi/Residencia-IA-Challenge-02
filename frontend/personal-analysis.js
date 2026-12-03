@@ -11,7 +11,7 @@ export function renderPersonalAnalysis({ ui, session }) {
     <div class="section-heading">
       <div>
         <span class="eyebrow">O cuidado em perspectiva</span>
-        <h1>Meu relatório</h1>
+        <h1>Acompanhamento</h1>
         <p>Um olhar sobre o seu bem-estar no trabalho.</p>
       </div>
       <button class="secondary analysis-export" type="button" disabled aria-describedby="analysis-preview-note">${ui.icon('download')} Exportar resumo</button>

@@ -1,0 +1,12 @@
+.chat-preview{padding:8px 0 24px}
+.chat-preview .chat-heading{padding:0;gap:16px;flex-wrap:wrap}
+.chat-preview .chat-center{width:min(100%,720px);margin:45px auto 0}
+.chat-preview .welcome h1{font-size:44px;line-height:1.2}
+.chat-preview .welcome p{font-size:15px;line-height:1.8;color:var(--muted)}
+.chat-preview .welcome h2{font-size:29px}
+.chat-preview .composer textarea{font-size:16px;min-height:85px}
+.chat-preview .send:disabled{opacity:.45;cursor:default;transform:none}
+.chat-preview .chat-disclaimer{font-size:12px;line-height:1.8;max-width:540px;margin:26px auto 0}
+.chat-preview .chat-disclaimer strong{font-weight:500;color:var(--green)}
+.chat-preview .care-note{font-size:13px;margin-top:34px;text-align:center}
+@media(max-width:540px){.chat-preview .chat-center{width:100%;margin-top:32px}.chat-preview .welcome h1{font-size:32px}.chat-preview .welcome h2{font-size:25px}.chat-preview .welcome p{font-size:14px}.chat-preview .chat-heading .pill,.chat-preview .chat-heading .text-button{font-size:11px}.chat-preview .care-note{font-size:12px;align-items:flex-start}}
