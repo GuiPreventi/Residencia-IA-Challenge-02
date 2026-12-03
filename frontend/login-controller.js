@@ -1,8 +1,10 @@
 import { setupStoryMotion } from './story-motion.js';
 import { login, restoreSession, startPortal } from './portal.js';
+import { setupPasswordRecovery } from './password-recovery.js';
 
 export function initLogin({renderLogin,logo,icon,escape,modal}) {
   let cleanupMotion = () => {};
+  const recovery=setupPasswordRecovery({modal,escape,onReset:render});
   // Remove the obsolete profile saved by the first front-only demonstration.
   try { localStorage.removeItem('niksen-profile'); } catch {}
 
@@ -28,7 +30,7 @@ export function initLogin({renderLogin,logo,icon,escape,modal}) {
       case 'privacy':info('Sua privacidade importa.','Após o login, cada pessoa é representada por um ID aleatório. E-mails são usados apenas no cadastro e no acesso. O RH consulta resultados coletivos e uma lista de IDs, sem notas individuais.');break;
       case 'about':info('Niksen. Um tempo para cuidar.','A Niksen reúne escuta sobre o trabalho e indicadores coletivos para apoiar a compreensão do bem-estar das equipes. O acesso aos dados segue o perfil atribuído pela administração.');break;
       case 'help':info('Você pode buscar apoio.','Procure uma pessoa de confiança ou um profissional de saúde. Em uma emergência, procure o serviço de emergência da sua região. A Niksen não oferece atendimento de emergência.');break;
-      case 'forgot':info('Recuperação de acesso','Entre em contato com o administrador responsável pelos acessos da sua empresa. Não há cadastro público nesta plataforma.');break;
+      case 'forgot':recovery.open();break;
     }
   });
   document.addEventListener('submit',async event=>{
@@ -39,5 +41,6 @@ export function initLogin({renderLogin,logo,icon,escape,modal}) {
     finally { if(button.isConnected)button.disabled=false; }
   });
   render();
+  if(recovery.hasToken){recovery.showReset();return;}
   restoreSession().then(authenticated=>{if(authenticated)return enter(authenticated);}).catch(()=>render());
 }
