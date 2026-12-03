@@ -10,7 +10,11 @@ A API de gráficos recebe somente o histórico do titular, cronologicamente orde
 
 Geração e exportação de análise individual exigem todos os itens e scores gravados. Avaliações incompletas retornam 409 antes de chamar o gráfico ou o Agente 2. Não há migração de schema nesta etapa.
 
-O módulo Python `upstream/database.py` agora resolve `NIKSEN_DB_PATH` em relação à raiz do projeto, com padrão `.runtime/burnout_prototype.db`, igual ao backend web. Exporte essa variável também no processo do Agente 1 se usar um caminho personalizado. Bancos antigos não são movidos automaticamente. O chat ainda é uma prévia visual: a coleta real deve gravar no banco compartilhado; ao abrir Acompanhamento ou usar Atualizar dados, os registros são consultados novamente.
+O módulo Python `upstream/database.py` agora resolve `NIKSEN_DB_PATH` em relação à raiz do projeto, com padrão `.runtime/burnout_prototype.db`, igual ao backend web. Exporte essa variável também no processo do Agente 1 se usar um caminho personalizado. Bancos antigos não são movidos automaticamente. O chat ainda é uma prévia visual: a coleta real deve gravar no banco compartilhado. O acompanhamento verifica mudanças automaticamente enquanto estiver aberto.
+
+A atualização usa `GET /api/me/acompanhamento/version`, autenticado e limitado aos dados do próprio titular, a cada 3 segundos. Dados iguais não causam redesenho. A consulta pausa quando a aba fica oculta e verifica novamente ao voltar. Ao sair do painel ou encerrar a sessão, o acompanhamento das mudanças é interrompido. A seleção explícita da avaliação é preservada; o seletor em uso não é substituído durante a interação. Falhas de conexão mantêm os dados visíveis e geram novas tentativas; erros de sessão encerram a atualização. Falhas no gráfico são reavaliadas a cada 30 segundos.
+
+O backend reaproveita o gráfico por usuário e histórico idêntico durante 5 minutos, com limite de 100 entradas em memória. Requisições simultâneas reaproveitam a mesma geração. Alterações no histórico produzem outra chave e um gráfico novo. Falhas da API não são armazenadas no cache. Não há nova tabela ou migração do SQLite nesta melhoria.
 
 Node serve a API e o front no mesmo endereço. O banco é SQLite com o schema fornecido em `database (2).py`, preservado em `upstream/database.py`. Requer Node 24.13+.
 

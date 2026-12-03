@@ -52,7 +52,7 @@ Nas equipes e nos relatórios, as contas são identificadas por IDs aleatórios 
 
 ## Painel de análise do usuário
 
-A tela **Acompanhamento** consulta as avaliações do usuário autenticado salvas pelo Agente 1: score geral do BAT, itens respondidos e as quatro dimensões da escuta. Permite selecionar a avaliação e atualizar os dados, sem números ilustrativos.
+A tela **Acompanhamento** consulta as avaliações do usuário autenticado salvas pelo Agente 1: score geral do BAT, itens respondidos e as quatro dimensões da escuta. Permite selecionar a avaliação e atualiza automaticamente os dados a cada 3 segundos enquanto a aba estiver visível, sem botão de atualização ou números ilustrativos.
 
 O gráfico usa a API Python real, com histórico individual em ordem temporal e apenas avaliações completas até a seleção. Precisa de duas medições. Se houver respostas pendentes, o painel avisa para terminar a conversa e oculta os scores da avaliação incompleta. A geração e a exportação da análise também são bloqueadas no backend. O chat permanece como modelo visual; a coleta pelo Agente 1 precisa salvar os registros reais no banco compartilhado. Detalhes em [backend/README.md](backend/README.md).
 
