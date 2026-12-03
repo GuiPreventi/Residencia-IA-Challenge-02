@@ -2,7 +2,7 @@ import { test, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import nodemailer from 'nodemailer';
 import net from 'node:net';
-import { sendCredentials, verifyMail, smtpOptions, mailFailure, mailConfigured } from '../mail.mjs';
+import { sendCredentials, sendRecovery, verifyMail, smtpOptions, mailFailure, mailConfigured } from '../mail.mjs';
 import { diagnoseMail, probeSmtpPort } from '../mail-diagnostics.mjs';
 
 const original = Object.fromEntries(['SMTP_HOST','SMTP_PORT','SMTP_USER','SMTP_PASSWORD','SMTP_FROM','APP_URL'].map(key => [key,process.env[key]]));
@@ -13,6 +13,15 @@ afterEach(() => {
 function configure() {
   Object.assign(process.env, {SMTP_HOST:'smtp.gmail.com', SMTP_PORT:'465', SMTP_USER:'sender@example.test', SMTP_FROM:'sender@example.test', SMTP_PASSWORD:'abcd efgh ijkl mnop', APP_URL:'http://127.0.0.1:5173'});
 }
+
+test('E-mail de recuperação contém o link de confirmação e validade, sem enviar uma senha', async () => {
+  configure();let message;
+  mock.method(nodemailer,'createTransport',() => ({sendMail:async data=>{message=data;return {accepted:['person@example.test']};},close:()=>{}}));
+  const link='http://127.0.0.1:5173/#redefinir-senha=fixture-token';
+  await sendRecovery('person@example.test',link);
+  assert.equal(message.to,'person@example.test');assert.ok(message.text.includes(link));assert.match(message.text,/30 minutos/);
+  assert.ok(!message.text.includes(process.env.SMTP_PASSWORD));assert.ok(!message.text.includes('Senha temporária:'));
+});
 
 test('Gmail remove separadores da senha de aplicativo; outros provedores preservam espaços', () => {
   configure();

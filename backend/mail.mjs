@@ -66,6 +66,16 @@ export async function verifyMail({ port } = {}) {
   return withTransport(transport => transport.verify(), port);
 }
 
+export async function sendRecovery(email, link) {
+  return withTransport(async transport => {
+    const result = await transport.sendMail({
+      from:process.env.SMTP_FROM.trim(),to:email,subject:'Confirme a recuperação da sua senha · Niksen',
+      text:`Recebemos uma solicitação para redefinir sua senha na Niksen.\n\nConfirme a solicitação abrindo este link e escolha uma nova senha:\n${link}\n\nO link vale por 30 minutos e pode ser usado uma única vez. Sua senha atual continua válida até a confirmação. Se você não solicitou a alteração, ignore esta mensagem.`,
+    });
+    if (!result.accepted?.length) throw new MailDeliveryError('EENVELOPE','O servidor de e-mail não aceitou o destinatário.');
+  });
+}
+
 export async function sendCredentials(email, password) {
   return withTransport(async transport => {
     const result = await transport.sendMail({

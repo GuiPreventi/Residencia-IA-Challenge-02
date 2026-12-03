@@ -2,6 +2,7 @@ import { decrypt, encrypt, hashPassword, verifyPassword, loginIndex, normalizeEm
 import { openDatabase, transaction } from './database.mjs';
 import { mailConfigured, sendCredentials, mailFailure } from './mail.mjs';
 import { redactEmails } from './privacy.mjs';
+import { createRecovery } from './recovery.mjs';
 
 export class ApiError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -23,7 +24,8 @@ const text = (value, max = 120) => { if (typeof value !== 'string' || !value.tri
 const flag = value => { if (![0, 1, false, true].includes(value)) fail(400, 'Permissão inválida.'); return Number(value); };
 export const publicUser = u => ({ id: u.PublicId, publicId: u.PublicId, isRH: u.IsRH === 1, isADM: u.IsADM === 1, teamId: u.IdEquipe, mustChangePassword: u.TrocarSenha === 1 });
 
-export function createApi({ db = openDatabase(), deliver = sendCredentials, reports } = {}) {
+export function createApi({ db = openDatabase(), deliver = sendCredentials, deliverRecovery, reports } = {}) {
+  const recovery = createRecovery({db,send:deliverRecovery,body,json,fail});
   const drafts = new Map();
   const attempts = new Map();
   const dummyHash = hashPassword(randomToken());
@@ -48,6 +50,7 @@ export function createApi({ db = openDatabase(), deliver = sendCredentials, repo
     try {
       if (!['GET', 'POST', 'PUT', 'DELETE'].includes(method)) fail(405, 'Método não permitido.');
       if (req.headers.origin && req.headers.origin !== `http://${req.headers.host}` && req.headers.origin !== `https://${req.headers.host}`) fail(403, 'Origem não autorizada.');
+      if (await recovery.route(req,res,p)) return true;
       if (p === '/api/login' && method === 'POST') {
         const data = await body(req); const email = normalizeEmail(data.email); const password = typeof data.password === 'string' ? data.password : '';
         if (email.length > 254 || password.length > 256 || !email || !password) fail(400, 'Informe e-mail e senha.');
@@ -143,5 +146,5 @@ export function createApi({ db = openDatabase(), deliver = sendCredentials, repo
       json(res, error.status || 500, { error: error.status ? error.message : 'Não foi possível concluir a operação.' }); return true;
     }
   }
-  return { route, db };
+  return { route, db, drainRecovery:recovery.drain };
 }

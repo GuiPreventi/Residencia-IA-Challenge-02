@@ -26,6 +26,14 @@ export function openDatabase(filename = dbPath) {
       TokenHash TEXT PRIMARY KEY, IdUsuario INTEGER NOT NULL REFERENCES Usuario(IdUsuario) ON DELETE CASCADE,
       CSRF TEXT NOT NULL, ExpiraEm INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS RecuperacaoSenha (
+      TokenHash TEXT PRIMARY KEY, IdUsuario INTEGER NOT NULL REFERENCES Usuario(IdUsuario) ON DELETE CASCADE,
+      ExpiraEm INTEGER NOT NULL, Ativo INTEGER NOT NULL DEFAULT 0, SenhaVersao TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS RecuperacaoUsuario ON RecuperacaoSenha(IdUsuario);
+    CREATE TABLE IF NOT EXISTS LimiteRecuperacao (
+      Chave TEXT PRIMARY KEY, Tentativas INTEGER NOT NULL, ExpiraEm INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS RelatorioSnapshot (
       IdSnapshot INTEGER PRIMARY KEY, IdRelatorio INTEGER UNIQUE REFERENCES RelatorioEquipe(IdRelatorio) ON DELETE CASCADE,
       IdAvaliacao INTEGER UNIQUE REFERENCES Avaliacao(IdAvaliacao) ON DELETE CASCADE,
