@@ -1,4 +1,5 @@
 .chat-preview{padding:8px 0 24px}
+.chat-actions{display:flex;align-items:center;gap:20px;flex-wrap:wrap}.chat-preview .conversation{margin-bottom:25px}.chat-preview .message p{white-space:pre-wrap}.chat-preview .conversation-complete{flex-wrap:wrap}.chat-preview #chat-wait{font-size:13px;color:var(--muted)}
 .chat-preview .chat-heading{padding:0;gap:16px;flex-wrap:wrap}
 .chat-preview .chat-center{width:min(100%,720px);margin:45px auto 0}
 .chat-preview .welcome h1{font-size:44px;line-height:1.2}

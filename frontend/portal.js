@@ -1,4 +1,4 @@
-import { renderChatPreview, handleChatPreviewClick } from './chat-preview.js';
+import { renderChatPreview, handleChatPreviewClick, handleChatSubmit, mountChat, stopChatPolling } from './chat-preview.js';
 
 let csrf = '';
 let session;
@@ -22,7 +22,7 @@ export async function request(path, options = {}) {
 export async function login(email,password) { const data=await request('/login',{method:'POST',body:{email,password}}); csrf=data.csrf; return data; }
 export async function restoreSession() { try { const data=await request('/session');csrf=data.csrf;return data; } catch { return null; } }
 export function setReportViews(module) { reportViews = module; }
-export function portalContext() { return {request,session,ui,render,showNotice,dialog,closeDialog}; }
+export function portalContext() { const owner=session?.publicId;return {request,session,ui,render,showNotice,dialog,closeDialog,isView:expected=>view===expected&&!!session&&session.publicId===owner}; }
 function showNotice(message,kind='info') { notice=message; const status=$('#portal-notice');if(status){status.textContent=notice;status.dataset.kind=kind;} }
 function createStatus(message,kind='info') { const status=$('#create-user-status');if(status){status.hidden=!message;status.textContent=message;status.dataset.kind=kind;status.setAttribute('role',kind==='error'?'alert':'status');} }
 function closeDialog() { $('#modal').close(); }
@@ -56,21 +56,22 @@ async function adminView() {
 }
 function teamOptions(current) { return `<option value="">Sem equipe</option>`+teams.map(t=>`<option value="${t.id}" ${t.id===current?'selected':''}>${ui.escape(t.nome)}</option>`).join(''); }
 export async function render() {
+  stopChatPolling();
   reportViews?.unmount?.();
   const version=++renderVersion;
   const app=$('#app');
   const links=session.mustChangePassword?[['profile','user','Perfil']]:[['chat','chat','Conversa'],['mine','user','Acompanhamento'],...(session.isADM?[['admin','grid','Usuários e equipes']]:[]),...(session.isRH&&!session.isADM?[['rh','grid','Relatórios de equipes']]:[]),['profile','user','Perfil']];
   app.innerHTML=`<div class="workspace"><aside class="sidebar"><span class="brand-button">${ui.logo}</span><span class="workspace-label">Seu espaço Niksen</span><nav aria-label="Navegação principal">${links.map(([key,i,name])=>`<button class="nav-item ${key===view?'active':''}" data-portal="nav" data-view="${key}" ${key===view?'aria-current="page"':''}>${ui.icon(i)}<span>${name}</span></button>`).join('')}</nav><div class="sidebar-note">${ui.icon('shield')}<strong>Acesso protegido.</strong><p>${session.isADM?'Administração de usuários e equipes.':session.isRH?'Indicadores coletivos e seu relatório pessoal.':'Somente seus próprios resultados.'}</p></div><button type="button" class="sidebar-profile" data-portal="nav" data-view="profile" aria-label="Abrir meu perfil"><span class="avatar">${ui.icon('user')}</span><span><strong>${ui.escape(session.publicId)}</strong><small>${session.isADM?'ADM':session.isRH?'RH':'Usuário'}</small></span></button></aside><div class="workspace-body"><header class="topbar"><span>Seu espaço de cuidado</span><button class="text-button" data-portal="logout">${ui.icon('exit')} Sair</button></header><main id="main" class="portal-main" tabindex="-1"><p id="portal-notice" role="status" aria-live="polite">${ui.escape(notice)}</p><div id="portal-content"><p>Carregando…</p></div></main></div></div>`;
   try {
-    const content=view==='chat'?renderChatPreview(portalContext()):view==='profile'?await profileView():view==='admin'?await adminView():reportViews?await reportViews.renderView(view,portalContext()):'<div class="section-heading"><div><h1>Acompanhamento</h1><p>Nenhuma análise disponível.</p></div></div>';
-    if(version===renderVersion&&$('#portal-content')){$('#portal-content').innerHTML=content;reportViews?.mount?.(view,portalContext());}
+    const content=view==='chat'?await renderChatPreview(portalContext()):view==='profile'?await profileView():view==='admin'?await adminView():reportViews?await reportViews.renderView(view,portalContext()):'<div class="section-heading"><div><h1>Acompanhamento</h1><p>Nenhuma análise disponível.</p></div></div>';
+    if(version===renderVersion&&$('#portal-content')){$('#portal-content').innerHTML=content;reportViews?.mount?.(view,portalContext());if(view==='chat')mountChat(portalContext());}
   } catch(error) { if(version===renderVersion&&$('#portal-content'))$('#portal-content').innerHTML=`<p class="portal-error" role="alert">${ui.escape(error.message)}</p>`; }
 }
 document.addEventListener('click',async event=>{
   const button=event.target.closest('[data-portal]');if(!button||!session)return;
   const action=button.dataset.portal,key=button.dataset.id;
   try {
-    if(action==='chat-prompt'||action==='chat-reset')handleChatPreviewClick(action,button);
+    if(action.startsWith('chat-'))await handleChatPreviewClick(action,button,portalContext());
     if(action==='nav'){reportViews?.reset();view=button.dataset.view;notice='';draft=null;await render();$('#main').focus();window.scrollTo(0,0);}
     if(action==='logout'){await request('/logout',{method:'POST',body:{}});reportViews?.unmount?.();session=null;csrf='';ui.onExit();}
     if(action==='close')closeDialog();
@@ -91,6 +92,7 @@ document.addEventListener('submit',async event=>{
   const form=event.target;if(!form.id.startsWith('portal-'))return;event.preventDefault();if(form.dataset.submitting)return;form.dataset.submitting='true';const values=Object.fromEntries(new FormData(form));const button=form.querySelector('button[type=submit],button:not([type])');if(button)button.disabled=true;
   const buttonLabel=button?.textContent;
   try {
+    if(form.id==='portal-chat'||form.id==='portal-chat-consent'){await handleChatSubmit(form,values,portalContext());return;}
     if(form.id==='portal-password'){if(values.password!==values.confirm)throw Error('A confirmação da senha está diferente.');await request('/password',{method:'POST',body:values});session=null;ui.onExit();return;}
     if(form.id==='portal-team'){const key=form.dataset.id;await request('/admin/teams'+(key?'/'+key:''),{method:key?'PUT':'POST',body:values});closeDialog();await render();showNotice('Equipe salva.');}
     if(form.id==='portal-create-user'){if(!draft)throw Error('Gere uma senha aleatória antes de cadastrar.');createStatus('Enviando o e-mail de acesso. Aguarde…');form.setAttribute('aria-busy','true');if(button)button.textContent='Enviando e-mail…';const created=await request('/admin/users',{method:'POST',body:{email:values.email,draft:draft.draft,teamId:values.teamId||null,isRH:values.role==='rh'?1:0,isADM:values.role==='adm'?1:0}});draft=null;await render();const message=`Usuário ${created.publicId} cadastrado com sucesso. E-mail aceito pelo servidor; confira também o spam.`;showNotice(message);createStatus(message,'success');}
