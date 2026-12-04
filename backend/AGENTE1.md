@@ -4,7 +4,7 @@ Referência: branch [feat/bonsai-e-relatorio-individual](https://github.com/GuiP
 
 ## Fluxo web
 
-1. O titular faz login e abre Conversa. Confirmar o consentimento é obrigatório antes de qualquer chamada do modelo.
+1. O titular faz login e abre Conversa, onde vê apenas o símbolo da Niksen e **Iniciar**. O clique apresenta o termo completo de `frontend/chat-consent.js`. É obrigatório marcar a leitura e a aceitação antes de qualquer chamada do modelo. A transição mostra a preparação da primeira mensagem; o Agente 1 abre a conversa, sem enviar uma mensagem artificial em nome do titular. Recusar ou fechar o termo mantém a tela inicial.
 2. O backend inicia um processo Python com `ConversaColeta` e `Sessao` originais, incluindo prompts, avaliador dedicado, ferramentas e travas. O processo não recebe a credencial do usuário, a chave do banco nem o SMTP.
 3. A equipe e o ID público são definidos pela sessão. O coletor web não cria usuários anônimos adicionais nem permite criar ou escolher equipes.
 4. Ao terminar a coleta, o Python devolve somente os códigos de item e notas validados. O Node valida o catálogo e grava na mesma transação `Avaliacao`, `Respostas` e a associação com a conversa do titular.
@@ -41,5 +41,7 @@ O código original também suporta Ollama, mas a configuração escolhida para e
 ## Validação e limite deste computador
 
 Testes automatizados verificam consentimento, propriedade, CSRF, catálogo original, notas inválidas, idempotência, retomada e cancelamento durante um turno. A verificação no navegador usa o coletor Python real com um servidor de modelo controlado: os 12 itens passam pelas ferramentas originais, são persistidos em uma base isolada e aparecem no Acompanhamento. Esses testes não equivalem à validação da qualidade clínica do modelo.
+
+`npm.cmd run test:chat-ui` reproduz a verificação da entrada e do consentimento no Chrome/Chromium. Cobre os dois aceites obrigatórios, recusa e fechamento, teclado e foco, tamanhos de tela, movimento reduzido, falha no início, envio duplicado, navegação durante o carregamento, primeira fala do agente, conclusão dos 12 itens e nova conversa com novo aceite. O banco e o perfil do navegador são temporários; portas de teste são escolhidas dinamicamente. O teste usa as dependências Python do coletor e não acessa o modelo Bonsai em execução.
 
 Neste computador, o Bonsai padrão foi baixado, conferido por hash, carregado e respondeu aos endpoints de saúde e modelos. A primeira inferência completa do coletor excedeu cinco minutos em CPU com aproximadamente 15 GB de RAM total. A validação de uma conversa completa com Bonsai real permanece pendente por desempenho. O formato compacto PTQ1_0 foi considerado, mas o Windows bloqueou a DLL `ggml-base.dll` do pacote Prism por política de integridade. A proteção não foi alterada e o modelo compacto não foi baixado. A escolha do usuário é manter o Bonsai 27B, sem substituir pelo Qwen.

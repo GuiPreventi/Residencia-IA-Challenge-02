@@ -8,6 +8,7 @@
     "start:web": "node frontend/server.mjs",
     "check": "npm --prefix frontend run check && node --check backend/api.mjs && node --check backend/reports.mjs && node --check backend/run-all.mjs && node --check backend/recovery.mjs && node --check backend/chat.mjs && node --check backend/agent1-worker.mjs",
     "test": "node --test backend/tests/*.test.mjs",
+    "test:chat-ui": "node frontend/tests/chat-entry.browser.mjs",
     "seed": "node backend/seed.mjs",
     "mail:check": "node backend/check-mail.mjs",
     "graphs": "node backend/graphs.mjs",

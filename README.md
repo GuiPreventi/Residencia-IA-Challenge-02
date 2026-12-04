@@ -79,6 +79,12 @@ Endpoints, alterações no SQLite, fontes e pré-requisitos: [backend/README.md]
 
 ### Chat com o Agente 1
 
-A opção **Conversa** usa o coletor BAT-12 da branch `feat/bonsai-e-relatorio-individual`, com consentimento, envio de mensagens, encerramento e retomada de itens pulados. Usuário e equipe vêm da sessão autenticada. Os resultados são salvos no SQLite e aparecem no Acompanhamento. A transcrição fica somente em memória; no banco ficam perguntas BAT canônicas, frequências, notas e scores.
+A opção **Conversa** começa em uma tela centralizada com o símbolo da Niksen e o botão **Iniciar**. O botão abre o termo completo, com confirmações separadas de leitura e aceitação. Somente após as duas confirmações o sistema chama o Agente 1, que envia a primeira mensagem. A tela inicial não tem campo de mensagem nem sugestões. Fechar ou recusar o termo não inicia a coleta; uma nova conversa exige um novo aceite.
+
+O chat usa o coletor BAT-12 da branch `feat/bonsai-e-relatorio-individual`, com envio de mensagens, encerramento e retomada de itens pulados. Usuário e equipe vêm da sessão autenticada. Os resultados são salvos no SQLite e aparecem no Acompanhamento. A transcrição fica somente em memória; no banco ficam perguntas BAT canônicas, frequências, notas e scores.
+
+O texto do termo web fica em [frontend/chat-consent.js](frontend/chat-consent.js), baseado no termo original do Agente 1 e adaptado ao acesso autenticado, ao histórico datado e aos relatórios individuais existentes. O documento original do coletor permanece em `backend/agent1_source/agente1.py`.
+
+Para validar esse fluxo no navegador, execute `npm.cmd run test:chat-ui`. É necessário ter Chrome/Chromium e o ambiente Python do Agente 1 instalados. Se o navegador estiver em outro caminho, configure `CHROME_PATH`. O teste usa um banco temporário, o coletor Python original e um modelo controlado local, sem enviar e-mails ou alterar contas reais. Capturas de desktop, celular, termo e início da conversa ficam em `.runtime/chat-*.png`. Essa verificação não valida a qualidade das respostas do Bonsai real.
 
 O modelo padrão é Bonsai 2.5 27B em servidor local compatível com OpenAI. No Windows x64, `npm.cmd run install:agent1` instala os arquivos oficiais em `.runtime` e confere SHA-256. `npm.cmd run dev` inicia o modelo instalado automaticamente; `npm.cmd run agent1` inicia somente o servidor de IA. Não há download automático na inicialização. Em CPU com pouca memória livre, a primeira resposta pode ser muito lenta. Configuração, testes e limitações em [backend/AGENTE1.md](backend/AGENTE1.md).
