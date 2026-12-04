@@ -121,6 +121,7 @@ try{
   await ev("document.querySelector('#portal-chat-consent').requestSubmit();document.querySelector('#portal-chat-consent').requestSubmit()");
   await until("!!document.querySelector('.chat-starting')");
   assert.equal(await ev("!!document.querySelector('#portal-chat')"),false);
+  assert.equal(await ev("!!document.querySelector('.chat-starting .chat-wait-status[role=status]')"),true);
   await screenshot('chat-agent-preparing');
   await ev("document.querySelector('[data-view=profile]').click()");await until("!!document.querySelector('.profile-layout')");
   await ev("document.querySelector('[data-view=chat]').click()");
@@ -134,9 +135,11 @@ try{
   let ended=false;
   for(let turn=0;turn<14;turn++){
     const version=await ev("document.querySelector('.chat-preview').dataset.turn");
+    const visibleMessages=await ev("document.querySelectorAll('#messages .message').length");
     await ev("document.querySelector('#chat-preview-message').value='Algumas vezes termino o expediente com dificuldades na rotina de trabalho';document.querySelector('#portal-chat').requestSubmit()");
     await until("document.querySelector('.chat-preview')?.dataset.turn!=='"+version+"'");
     const state=await ev("document.querySelector('.chat-preview').dataset.state");
+    assert.equal(await ev(`[...document.querySelectorAll('#messages .message')].slice(0,${visibleMessages}).some(message => message.classList.contains('is-arriving'))`),false);
     if(state==='completed'){ended=true;break;}
     assert.equal(state,'active');
   }
@@ -145,6 +148,8 @@ try{
   assert.equal(stored.itens_respondidos,12);assert.equal(stored.pronta,true);assert.equal(stored.score_geral,3);
   await ev("document.querySelector('.conversation-complete [data-view=mine]').click()");
   await until("document.querySelectorAll('.metric strong')[1]?.textContent.trim()==='12 / 12'");
+  assert.equal(await ev("document.querySelector('[data-meter=score]').style.transform"),'scaleX(0.6)');
+  assert.equal(await ev("document.querySelector('[data-meter=responses]').style.transform"),'scaleX(1)');
   console.log('PASS original Python collector -> loopback model fixture -> authenticated SQLite -> Acompanhamento, 12 items.');
   await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
   assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth'),true);

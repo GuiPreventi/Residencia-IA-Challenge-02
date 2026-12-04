@@ -3,11 +3,35 @@ import { consentTerm } from './chat-consent.js';
 let pendingPoll;
 let startingOwner;
 let landingOwner;
+let lastMountedChat;
 
 export function stopChatPolling(){clearTimeout(pendingPoll);}
-export function mountChat(context){
+export function mountChat(context) {
   stopChatPolling();
-  if(document.querySelector('.chat-preview[data-busy=true]'))pendingPoll=setTimeout(()=>{if(context.isView('chat'))void context.render();},2000);
+  const panel = document.querySelector('.chat-preview');
+  if (!panel) return;
+
+  if (panel.dataset.id) {
+    const { id, state, turn } = panel.dataset;
+    const messages = [...panel.querySelectorAll('#messages > .message')];
+    const previous = lastMountedChat?.id === id ? lastMountedChat : null;
+    // The first response and new replies get an entrance. Revisiting a chat
+    // or polling an unchanged conversation leaves the existing history still.
+    const revealed = previous?.count ?? (Number(turn) === 1 ? 0 : messages.length);
+    messages.slice(revealed).filter(message => message.classList.contains('assistant'))
+      .slice(-2).forEach((message, index) => {
+        message.classList.add('is-arriving');
+        if (index > 0) message.classList.add('is-following');
+      });
+    if (state === 'completed' && previous && previous.state !== state) {
+      panel.querySelector('.conversation-complete')?.classList.add('is-arriving');
+    }
+    lastMountedChat = { id, state, count: messages.length };
+  }
+
+  if (panel.dataset.busy === 'true') {
+    pendingPoll = setTimeout(() => { if (context.isView('chat')) void context.render(); }, 2000);
+  }
 }
 function showError(context,error){
   if(!context.isView('chat'))return;
@@ -17,6 +41,9 @@ function busy(form){form?.setAttribute('aria-busy','true');for(const field of fo
 function idle(form){form?.removeAttribute('aria-busy');for(const field of form?.querySelectorAll('button,textarea,input')||[])field.disabled=false;}
 function symbol(){
   return '<span class="niksen-symbol" role="img" aria-label="Símbolo da Niksen"><img src="assets/symbol.png" alt="" width="683" height="930" draggable="false"></span>';
+}
+function waitDots() {
+  return '<span class="chat-wait-dots" aria-hidden="true"><i></i><i></i><i></i></span>';
 }
 function landing({ ui }) {
   return `<section class="chat-entry" aria-labelledby="chat-preview-title">
@@ -36,8 +63,8 @@ function landing({ ui }) {
 }
 function preparing(poll=false){
   return `<section class="chat-starting ${poll?'chat-preview':''}" data-busy="${poll}" aria-labelledby="chat-preview-title">
-    <div class="chat-starting-mark" aria-hidden="true">${symbol()}<span class="starting-ring"></span></div>
-    <div class="chat-starting-copy" role="status"><h1 id="chat-preview-title" tabindex="-1">Vamos começar com calma.</h1><p>A Niksen está preparando a primeira mensagem<span class="starting-dots" aria-hidden="true"><i></i><i></i><i></i></span></p></div>
+    <div class="chat-starting-mark" aria-hidden="true">${symbol()}</div>
+    <div class="chat-starting-copy"><h1 id="chat-preview-title" tabindex="-1">Vamos começar com calma.</h1><p class="chat-wait-status" role="status">${waitDots()} A Niksen está preparando a primeira mensagem</p></div>
   </section>`;
 }
 function syncConsent(form){
@@ -88,8 +115,44 @@ async function closeConsent(context){
   if(context.isView('chat')&&modal.querySelector('form')?.getAttribute('aria-busy')!=='true')document.querySelector('[data-portal=chat-start]')?.focus({preventScroll:true});
 }
 
+function conversationMessages(messages, ui) {
+  return messages.map(message => {
+    const assistant = message.role === 'assistant';
+    return `<article class="message ${assistant ? 'assistant' : 'user'}">
+      ${assistant ? '<span class="assistant-label">Niksen</span>' : ''}
+      <p>${ui.escape(message.text)}</p>
+    </article>`;
+  }).join('');
+}
+
+function conversationEnd(conversation, ui) {
+  const { state, answered, evaluationId } = conversation;
+  const completed = state === 'completed';
+  const incomplete = state === 'incomplete';
+  const title = completed ? 'Sua avaliação foi concluída.' : incomplete ? 'Ainda há itens sem resposta.' : state === 'expired' ? 'Esta conversa expirou.' : 'Esta conversa foi encerrada.';
+  const description = completed ? 'Os resultados já estão disponíveis no Acompanhamento.' : incomplete ? `${answered ?? 'Alguns'} de 12 itens respondidos. Responda os itens pendentes para concluir a análise.` : 'Inicie uma nova conversa quando quiser.';
+  return `<div class="conversation-complete">
+    ${completed ? `<span class="chat-complete-mark" aria-hidden="true">${ui.icon('check')}</span>` : ''}
+    <div class="conversation-end-copy"><strong>${title}</strong><p>${description}</p></div>
+    ${incomplete ? '<button type="button" class="secondary" data-portal="chat-resume">Responder itens pendentes</button>' : ''}
+    ${evaluationId ? '<button type="button" class="text-button" data-portal="nav" data-view="mine">Ver Acompanhamento</button>' : ''}
+  </div>`;
+}
+
+function composer(waiting, ui) {
+  return `<div class="composer-area">
+    <p id="chat-wait" class="chat-wait-status" role="status" ${waiting ? '' : 'hidden'}>${waitDots()} A Niksen está preparando a próxima mensagem</p>
+    <form id="portal-chat" class="composer" aria-describedby="chat-note" ${waiting ? 'aria-busy="true"' : ''}>
+      <label class="sr-only" for="chat-preview-message">Sua mensagem</label>
+      <textarea id="chat-preview-message" name="message" rows="2" maxlength="800" required placeholder="Escreva no seu tempo…" ${waiting ? 'disabled' : ''}></textarea>
+      <div class="composer-bottom"><span>${ui.icon('chat')} Uma conversa, sem pressa</span>
+      <button class="send" type="submit" aria-label="Enviar mensagem" ${waiting ? 'disabled' : ''}>${ui.icon('send')}</button></div>
+    </form>
+  </div>`;
+}
+
 export async function renderChatPreview(context){
-  const {ui,request}=context,e=ui.escape,owner=context.session.publicId;
+  const {ui,request}=context,owner=context.session.publicId;
   if(startingOwner===owner)return preparing();
   const {conversation:c}=await request('/me/chat');
   const active=c?.state==='active',messages=c?.messages||[],waiting=!!c?.busy;
@@ -98,9 +161,9 @@ export async function renderChatPreview(context){
   if(active&&!messages.length)return preparing(true);
   return `<section class="chat-preview" data-id="${c.id}" data-turn="${c.turn}" data-state="${c.state}" data-busy="${waiting}" aria-labelledby="chat-preview-title">
     <div class="chat-heading"><span class="pill">${ui.icon('leaf')} Um espaço para você</span><div class="chat-actions">${active?'<button type="button" class="text-button" data-portal="chat-cancel">Encerrar conversa</button>':''}<button type="button" class="text-button" data-portal="chat-reset">${ui.icon('plus')} Nova conversa</button></div></div>
-    <div class="chat-center"><h1 id="chat-preview-title" class="sr-only">Conversa com a Niksen</h1><section class="conversation" aria-label="Sua conversa"><div class="conversation-caption">Uma conversa no seu tempo</div><div id="messages" role="log" aria-live="polite">${messages.map(m=>`<article class="message ${m.role==='user'?'user':'assistant'}">${m.role==='assistant'?`<span class="assistant-symbol">${ui.icon('leaf')}</span><span class="assistant-label">Niksen</span>`:''}<p>${e(m.text)}</p></article>`).join('')}</div></section>
+    <div class="chat-center"><h1 id="chat-preview-title" class="sr-only">Conversa com a Niksen</h1><section class="conversation" aria-label="Sua conversa"><div class="conversation-caption">Uma conversa no seu tempo</div><div id="messages" role="log" aria-live="polite">${conversationMessages(messages, ui)}</div></section>
     <p id="chat-error" role="alert" class="portal-error" hidden></p>
-    ${closed?`<div class="conversation-complete"><div><strong>${c.state==='completed'?'Sua avaliação foi concluída.':c.state==='incomplete'?'Ainda há itens sem resposta.':c.state==='expired'?'Esta conversa expirou.':'Esta conversa foi encerrada.'}</strong><p>${c.state==='completed'?'Os resultados já estão disponíveis no Acompanhamento.':c.state==='incomplete'?`${c.answered??'Alguns'} de 12 itens respondidos. Responda os itens pendentes para concluir a análise.`:'Inicie uma nova conversa quando quiser.'}</p></div>${c.state==='incomplete'?'<button type="button" class="secondary" data-portal="chat-resume">Responder itens pendentes</button>':''}${c.evaluationId?'<button type="button" class="text-button" data-portal="nav" data-view="mine">Ver Acompanhamento</button>':''}</div>`:`<div class="composer-area"><p id="chat-wait" role="status" ${waiting?'':'hidden'}>A Niksen está preparando a próxima mensagem…</p><form id="portal-chat" class="composer" aria-describedby="chat-note" ${waiting?'aria-busy="true"':''}><label class="sr-only" for="chat-preview-message">Sua mensagem</label><textarea id="chat-preview-message" name="message" rows="2" maxlength="800" required placeholder="Escreva no seu tempo…" ${waiting?'disabled':''}></textarea><div class="composer-bottom"><span>${ui.icon('chat')} Uma conversa, sem pressa</span><button class="send" type="submit" aria-label="Enviar mensagem" ${waiting?'disabled':''}>${ui.icon('send')}</button></div></form></div>`}
+    ${closed ? conversationEnd(c, ui) : composer(waiting, ui)}
     <p id="chat-note" class="chat-disclaimer">A Niksen não faz diagnósticos e não substitui acompanhamento profissional. Você pode pular perguntas ou encerrar quando quiser.</p></div><div class="care-note">${ui.icon('leaf')} Você não precisa dar conta de tudo para merecer cuidado.</div>
   </section>`;
 }
@@ -124,8 +187,21 @@ export async function handleChatPreviewClick(action,button,context){
     if(context.isView('chat')){await context.render();document.querySelector('[data-portal=chat-start]')?.focus({preventScroll:true});}return;
   }
   if(action==='chat-resume'){
+    const label = button.textContent;
     button.disabled=true;
-    try{await context.request(`/me/chat/${panel.dataset.id}/resume`,{method:'POST',body:{}});if(context.isView('chat'))await context.render();}catch(error){showError(context,error);}finally{button.disabled=false;}
+    button.textContent = 'Retomando…';
+    try {
+      await context.request(`/me/chat/${panel.dataset.id}/resume`,{method:'POST',body:{}});
+      if (context.isView('chat')) {
+        await context.render();
+        document.querySelector('#chat-preview-message')?.focus({preventScroll:true});
+      }
+    } catch(error) {
+      showError(context,error);
+    } finally {
+      button.disabled = false;
+      button.textContent = label;
+    }
   }
 }
 

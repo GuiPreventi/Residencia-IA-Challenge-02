@@ -1,8 +1,11 @@
 .chat-preview{padding:8px 0 24px}
-.chat-actions{display:flex;align-items:center;gap:20px;flex-wrap:wrap}.chat-preview .conversation{margin-bottom:25px}.chat-preview .message p{white-space:pre-wrap}.chat-preview .conversation-complete{flex-wrap:wrap}.chat-preview #chat-wait{font-size:13px;color:var(--muted)}
+.chat-actions{display:flex;align-items:center;gap:20px;flex-wrap:wrap}.chat-preview .conversation{margin-bottom:25px}.chat-preview .message p{white-space:pre-wrap}.chat-preview .conversation-complete{flex-wrap:wrap}
 .chat-preview .chat-heading{padding:0;gap:16px;flex-wrap:wrap}
 .chat-preview .chat-center{width:min(100%,720px);margin:45px auto 0}
 .chat-preview .composer textarea{font-size:16px;min-height:85px}
+.chat-preview .send { transition: transform var(--motion-press) var(--ease-out); }
+.chat-preview .send:active:not(:disabled) { transform: scale(.96); }
+.chat-preview .send svg { transition: transform var(--motion-press) var(--ease-out); }
 .chat-preview .send:disabled{opacity:.45;cursor:default;transform:none}
 .chat-preview .chat-disclaimer{font-size:12px;line-height:1.8;max-width:540px;margin:26px auto 0}
 .chat-preview .chat-disclaimer strong{font-weight:500;color:var(--green)}
@@ -70,6 +73,12 @@
   border-radius: 49% 49% 9% 49% / 54% 49% 18% 52%;
   background: radial-gradient(ellipse at 36% 18%, #2d5947, var(--pine) 74%);
 }
+.chat-entry.view-reveal .chat-entry-art::before {
+  animation: chat-echo-enter var(--motion-panel) var(--ease-out) backwards;
+}
+.chat-entry.view-reveal .entry-emblem {
+  animation: chat-mark-enter var(--motion-panel) var(--ease-out) 45ms backwards;
+}
 /* Crop the white margins of the supplied monogram before scaling it. */
 .niksen-symbol{position:relative;display:block;flex-shrink:0;width:80px;height:214px;overflow:hidden;mix-blend-mode:multiply;user-select:none}
 .niksen-symbol img{position:absolute;width:344px;height:auto;max-width:none;left:-134px;top:-115px;pointer-events:none}
@@ -94,17 +103,73 @@
 
 /* A real loading state appears immediately after acceptance, before the model
    returns. It never offers a composer before the agent's opening message. */
-.chat-starting{gap:22px;text-align:center;animation:chat-reveal 250ms var(--ease-out) both}
-.chat-starting-mark{position:relative;display:grid;place-items:center;width:132px;height:132px}
-.chat-starting-mark .niksen-symbol{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(.4)}
-.starting-ring{position:absolute;inset:0;border:1px solid var(--border);border-radius:50%}
-.starting-ring::after{content:'';position:absolute;inset:-1px;border:2px solid transparent;border-top-color:#9daf8c;border-radius:50%;animation:starting-orbit 3s linear infinite}
+.chat-starting { gap: 22px; text-align: center; }
+.chat-starting-mark {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 122px;
+  height: 112px;
+  isolation: isolate;
+  border-radius: 49% 49% 12% 47% / 53% 49% 17% 48%;
+  background: var(--pine);
+}
+.chat-starting:not(.chat-preview) .chat-starting-mark {
+  animation: chat-mark-enter var(--motion-panel) var(--ease-out) backwards;
+}
+.chat-starting-mark .niksen-symbol {
+  position: absolute;
+  transform: scale(.33);
+  filter: invert(1);
+  mix-blend-mode: screen;
+}
 .chat-starting h1{font:400 30px/1.3 Georgia,serif;letter-spacing:-.5px;margin:0 0 12px}
-.chat-starting p{font-size:14px;line-height:1.7;color:var(--muted);margin:0}
-.starting-dots{display:inline-flex;gap:3px;vertical-align:baseline;margin-left:5px}
-.starting-dots i{width:3px;height:3px;background:currentColor;border-radius:50%;animation:starting-pulse 1s var(--ease-in-out) infinite}
-.starting-dots i:nth-child(2){animation-delay:150ms}.starting-dots i:nth-child(3){animation-delay:300ms}
-.chat-preview .conversation{animation:chat-reveal 250ms var(--ease-out) both}
+.chat-wait-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  margin: 0 0 8px;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--sage);
+  color: var(--deep);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.chat-wait-status[hidden] { display: none; }
+.chat-starting-copy .chat-wait-status { margin: 0; }
+.chat-wait-dots { display: flex; flex: none; gap: 4px; }
+.chat-wait-dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: chat-wait-beat var(--motion-pulse) var(--ease-in-out) infinite;
+}
+.chat-wait-dots i:nth-child(2) { animation-delay: 120ms; }
+.chat-wait-dots i:nth-child(3) { animation-delay: 240ms; }
+
+.chat-preview .message { animation: none; }
+.chat-preview .message.is-arriving {
+  animation: chat-reply-in var(--motion-reveal) var(--ease-out) backwards;
+}
+.chat-preview .message.is-following { animation-delay: 45ms; }
+.conversation-complete.is-arriving {
+  animation: chat-reply-in var(--motion-reveal) var(--ease-out) backwards;
+}
+.conversation-end-copy { flex: 1 1 210px; }
+.chat-complete-mark {
+  display: grid;
+  place-items: center;
+  flex: 0 0 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--sage);
+  color: var(--green);
+}
+.chat-complete-mark svg { width: 18px; height: 18px; }
 
 /* Native dialog supplies focus containment, Escape and screen reader semantics.
    Only the document scrolls; both required decisions stay visible below it. */
@@ -118,27 +183,65 @@ dialog.chat-consent .consent-intro{font-size:14px;color:var(--muted);line-height
 dialog.chat-consent .consent-document p{font-size:14px;color:#5e6b58;line-height:1.8;margin:0 0 14px;overflow-wrap:anywhere}
 .consent-document:focus-visible{outline:2px solid #8c9f79;outline-offset:3px}
 #portal-chat-consent{padding-top:22px}
-dialog.chat-consent .consent-check{font-size:13px;color:#56634f;line-height:1.5;margin:0 0 12px;cursor:pointer}
+dialog.chat-consent .consent-check {
+  position: relative;
+  isolation: isolate;
+  font-size: 13px;
+  color: #56634f;
+  line-height: 1.5;
+  margin: 0 0 12px;
+  cursor: pointer;
+}
+.chat-consent .consent-check::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -3px -5px;
+  border-radius: 5px;
+  background: var(--sage);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-press) var(--ease-out);
+}
+.chat-consent .consent-check:has(:checked)::before { opacity: 1; }
 dialog.chat-consent .consent-check input{margin:1px 0 0;width:18px;height:18px;min-height:0;padding:0}
 .consent-actions{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:22px}
-.consent-actions .primary{min-height:46px;transition:transform 160ms var(--ease-out),opacity 160ms var(--ease-out),background 160ms var(--ease-out)}
+.chat-consent .consent-actions .primary {
+  min-height: 46px;
+  transition: transform var(--motion-press) var(--ease-out), opacity var(--motion-press) var(--ease-out);
+}
 .consent-actions .primary:disabled{opacity:.42;cursor:not-allowed;transform:none}
-dialog.chat-consent::backdrop{opacity:1;transition:opacity 200ms var(--ease-out)}
+dialog.chat-consent::backdrop{opacity:1;transition:opacity var(--motion-panel) var(--ease-out)}
 dialog.chat-consent[data-closing]::backdrop{opacity:0}
 @starting-style{dialog.chat-consent[open]::backdrop{opacity:0}}
 
-@keyframes chat-reveal{from{opacity:0;transform:translateY(10px) scale(.97)}to{opacity:1;transform:translateY(0) scale(1)}}
-@keyframes starting-orbit{to{transform:rotate(360deg)}}
-@keyframes starting-pulse{0%,100%{opacity:.3;transform:translateY(0)}50%{opacity:1;transform:translateY(-2px)}}
-@media(hover:hover) and (pointer:fine){
-  .consent-actions .primary:not(:disabled):active{transform:scale(.97)}
+@keyframes chat-echo-enter {
+  from { opacity: .25; translate: 0 9px; }
+}
+@keyframes chat-mark-enter {
+  from { opacity: .25; translate: 0 8px; scale: .97; }
+}
+@keyframes chat-reply-in {
+  from { opacity: .4; transform: translateY(5px); }
+}
+@keyframes chat-wait-beat {
+  0%, 100% { opacity: .42; }
+  45% { opacity: 1; transform: translateY(-2px); }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .chat-entry .entry-emblem, .chat-entry .chat-entry-art::before {
+    transition: transform var(--motion-panel) var(--ease-out);
+  }
+  .chat-entry-layout:has(.chat-start-button:hover) .entry-emblem { transform: translate(2px, -4px); }
+  .chat-entry-layout:has(.chat-start-button:hover) .chat-entry-art::before { transform: translate(-3px, -2px); }
+  .chat-preview .send:hover:not(:disabled) svg { transform: translateY(-2px); }
 }
 @media(max-width:540px){
   .chat-preview .chat-center{width:100%;margin-top:32px}
   .chat-preview .chat-heading .pill,.chat-preview .chat-heading .text-button{font-size:11px}
   .chat-preview .care-note{font-size:12px;align-items:flex-start}
   .chat-entry,.chat-starting,.view-skeleton-chat{padding:18px 0 28px}
-  .chat-starting h1{font-size:26px}.chat-starting p{font-size:13px;max-width:280px}
+  .chat-starting h1{font-size:26px}
   dialog.chat-consent{width:calc(100% - 24px);max-height:calc(100dvh - 24px);padding:24px 20px 20px;border-radius:20px}
   dialog.chat-consent h2{font-size:25px}
   dialog.chat-consent .consent-intro{font-size:13px;margin-bottom:15px}
@@ -155,10 +258,9 @@ dialog.chat-consent[data-closing]::backdrop{opacity:0}
   #portal-chat-consent{padding-top:14px}.consent-actions{margin-top:12px}
 }
 @media(prefers-reduced-motion:reduce){
-  .chat-starting,.chat-preview .conversation{animation:chat-fade 160ms var(--ease-out) both}
-  .starting-ring::after,.starting-dots i{animation:none}
-  .consent-actions .primary{transition:opacity 160ms var(--ease-out),background 160ms var(--ease-out)}
-  .consent-actions .primary:not(:disabled):active{transform:none}
+  .chat-entry.view-reveal .chat-entry-art::before, .chat-entry.view-reveal .entry-emblem,
+  .chat-starting:not(.chat-preview) .chat-starting-mark, .chat-wait-dots i, .chat-preview .message.is-arriving,
+  .conversation-complete.is-arriving { animation: none; }
+  .chat-preview .send:active:not(:disabled) { transform: none; }
   dialog.chat-consent[open]{transform:none}
-  @keyframes chat-fade{from{opacity:0}to{opacity:1}}
 }
