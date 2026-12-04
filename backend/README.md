@@ -10,7 +10,7 @@ A API de gráficos recebe somente o histórico do titular, cronologicamente orde
 
 Geração e exportação de análise individual exigem todos os itens e scores gravados. Avaliações incompletas retornam 409 antes de chamar o gráfico ou o Agente 2. Não há migração de schema nesta etapa.
 
-O módulo Python `upstream/database.py` agora resolve `NIKSEN_DB_PATH` em relação à raiz do projeto, com padrão `.runtime/burnout_prototype.db`, igual ao backend web. Exporte essa variável também no processo do Agente 1 se usar um caminho personalizado. Bancos antigos não são movidos automaticamente. O chat ainda é uma prévia visual: a coleta real deve gravar no banco compartilhado. O acompanhamento verifica mudanças automaticamente enquanto estiver aberto.
+O módulo Python `upstream/database.py` resolve `NIKSEN_DB_PATH` em relação à raiz do projeto, com padrão `.runtime/burnout_prototype.db`, igual ao backend web. Bancos antigos não são movidos automaticamente. Na integração web do Agente 1, o Node grava a avaliação autenticada nesse banco compartilhado. O acompanhamento verifica mudanças automaticamente enquanto estiver aberto. Consulte [AGENTE1.md](AGENTE1.md) para o fluxo do chat e a configuração do modelo.
 
 A atualização usa `GET /api/me/acompanhamento/version`, autenticado e limitado aos dados do próprio titular, a cada 3 segundos. Dados iguais não causam redesenho. A consulta pausa quando a aba fica oculta e verifica novamente ao voltar. Ao sair do painel ou encerrar a sessão, o acompanhamento das mudanças é interrompido. A seleção explícita da avaliação é preservada; o seletor em uso não é substituído durante a interação. Falhas de conexão mantêm os dados visíveis e geram novas tentativas; erros de sessão encerram a atualização. Falhas no gráfico são reavaliadas a cada 30 segundos.
 
@@ -106,7 +106,7 @@ PDF e HTML usam os templates originais Jinja2/WeasyPrint. O RH recebe somente os
 
 No Windows, as DLLs do PDF podem ser instaladas com `.venv/Scripts/python.exe backend/upstream/instalar_bibliotecas_pdf.py`, o instalador existente no repositório. Os arquivos ficam no diretório local ignorado pelo Git. Não é necessária instalação global.
 
-O chat do Agente 1 continua fora desta integração de login/relatórios. O backend lê suas avaliações reais no SQLite e não cria coletas fictícias.
+O chat do Agente 1 foi integrado ao login e ao banco compartilhado. A implementação, os testes e as limitações da inferência local estão documentados em [AGENTE1.md](AGENTE1.md).
 
 ### Verificação neste computador
 

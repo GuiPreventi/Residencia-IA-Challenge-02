@@ -54,7 +54,7 @@ Nas equipes e nos relatórios, as contas são identificadas por IDs aleatórios 
 
 A tela **Acompanhamento** consulta as avaliações do usuário autenticado salvas pelo Agente 1: score geral do BAT, itens respondidos e as quatro dimensões da escuta. Permite selecionar a avaliação e atualiza automaticamente os dados a cada 3 segundos enquanto a aba estiver visível, sem botão de atualização ou números ilustrativos.
 
-O gráfico usa a API Python real, com histórico individual em ordem temporal e apenas avaliações completas até a seleção. Precisa de duas medições. Se houver respostas pendentes, o painel avisa para terminar a conversa e oculta os scores da avaliação incompleta. A geração e a exportação da análise também são bloqueadas no backend. O chat permanece como modelo visual; a coleta pelo Agente 1 precisa salvar os registros reais no banco compartilhado. Detalhes em [backend/README.md](backend/README.md).
+O gráfico usa a API Python real, com histórico individual em ordem temporal e apenas avaliações completas até a seleção. Precisa de duas medições. Se houver respostas pendentes, o painel avisa para terminar a conversa e oculta os scores da avaliação incompleta. A geração e a exportação da análise também são bloqueadas no backend. O Agente 1 registra a coleta no banco compartilhado ao finalizar; itens pulados podem ser retomados enquanto a conversa estiver disponível em memória. Detalhes em [backend/AGENTE1.md](backend/AGENTE1.md).
 
 ## Branches
 
@@ -77,6 +77,8 @@ npm.cmd test
 
 Endpoints, alterações no SQLite, fontes e pré-requisitos: [backend/README.md](backend/README.md).
 
-### Modelo do chat
+### Chat com o Agente 1
 
-A opção **Conversa** apresenta o modelo visual do chat anterior. As sugestões preenchem o campo e Nova conversa limpa o texto. O envio fica desativado: não há chamadas de IA, mensagens salvas ou alterações no banco nesta etapa. O modelo está em `frontend/chat-preview.js`.
+A opção **Conversa** usa o coletor BAT-12 da branch `feat/bonsai-e-relatorio-individual`, com consentimento, envio de mensagens, encerramento e retomada de itens pulados. Usuário e equipe vêm da sessão autenticada. Os resultados são salvos no SQLite e aparecem no Acompanhamento. A transcrição fica somente em memória; no banco ficam perguntas BAT canônicas, frequências, notas e scores.
+
+O modelo padrão é Bonsai 2.5 27B em servidor local compatível com OpenAI. No Windows x64, `npm.cmd run install:agent1` instala os arquivos oficiais em `.runtime` e confere SHA-256. `npm.cmd run dev` inicia o modelo instalado automaticamente; `npm.cmd run agent1` inicia somente o servidor de IA. Não há download automático na inicialização. Em CPU com pouca memória livre, a primeira resposta pode ser muito lenta. Configuração, testes e limitações em [backend/AGENTE1.md](backend/AGENTE1.md).
