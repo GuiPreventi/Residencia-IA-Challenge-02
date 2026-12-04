@@ -35,10 +35,25 @@ export function initLogin({renderLogin,logo,icon,escape,modal}) {
   });
   document.addEventListener('submit',async event=>{
     if(event.target.id!=='auth-form')return;
-    event.preventDefault();const data=new FormData(event.target);const button=event.target.querySelector('button[type=submit]');button.disabled=true;
+    event.preventDefault();
+    const form = event.target;
+    if (form.getAttribute('aria-busy') === 'true') return;
+    const data = new FormData(form);
+    const button = form.querySelector('button[type=submit]');
+    const label = button.textContent;
+    form.setAttribute('aria-busy', 'true');
+    form.querySelector('#login-error').hidden = true;
+    button.disabled = true;
+    button.textContent = 'Entrando…';
     try { await enter(await login(String(data.get('email')),String(data.get('password')))); }
     catch(error) { const message=document.querySelector('#login-error');if(message){message.hidden=false;message.textContent=error.message;} }
-    finally { if(button.isConnected)button.disabled=false; }
+    finally {
+      form.removeAttribute('aria-busy');
+      if (button.isConnected) {
+        button.disabled = false;
+        button.textContent = label;
+      }
+    }
   });
   render();
   if(recovery.hasToken){recovery.showReset();return;}

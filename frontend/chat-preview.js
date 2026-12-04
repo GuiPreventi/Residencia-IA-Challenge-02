@@ -52,7 +52,6 @@ function consent(context){
   modal.addEventListener('cancel',cancel);
   form.addEventListener('change',change);
   modal.addEventListener('close',()=>{
-    modal.classList.remove('chat-consent');delete modal.dataset.closing;
     modal.removeEventListener('cancel',cancel);form.removeEventListener('change',change);
   },{once:true});
   // The complete document gets the initial focus; the native dialog traps Tab.
@@ -62,11 +61,21 @@ async function closeConsent(context){
   const modal=document.querySelector('#modal');
   if(!modal.open||modal.dataset.closing)return;
   modal.dataset.closing='true';
-  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
   const style=getComputedStyle(modal);
-  const animation=modal.animate([{opacity:style.opacity,transform:style.transform},{opacity:0,transform:reduced?'scale(1)':'scale(.96)'}],{duration:reduced?120:200,easing:style.getPropertyValue('--ease-out').trim()});
-  await animation.finished.catch(()=>{});
-  context.closeDialog();animation.cancel();
+  const duration = parseFloat(style.getPropertyValue('--motion-exit'));
+  if (duration > 0) {
+    const animation = modal.animate(
+      [{opacity:style.opacity, transform:style.transform}, {opacity:0, transform:'scale(.96)'}],
+      {duration, easing:style.getPropertyValue('--ease-out').trim()}
+    );
+    await animation.finished.catch(() => {});
+    animation.cancel();
+  }
+  // Clear state synchronously. The native close event is queued, and a
+  // new consent form may already be open by the time it runs.
+  modal.classList.remove('chat-consent');
+  delete modal.dataset.closing;
+  context.closeDialog();
   if(context.isView('chat')&&modal.querySelector('form')?.getAttribute('aria-busy')!=='true')document.querySelector('[data-portal=chat-start]')?.focus({preventScroll:true});
 }
 
@@ -114,6 +123,7 @@ export async function handleChatPreviewClick(action,button,context){
 export async function handleChatSubmit(form,values,context){
   if(!['portal-chat','portal-chat-consent'].includes(form.id))return;
   const accepting=form.id==='portal-chat-consent',owner=context.session.publicId;
+  if (accepting && form.closest('dialog')?.dataset.closing) return;
   if(accepting&&(values.read!=='on'||values.consent!=='on')){
     const label=form.querySelector('[role=alert]');label.hidden=false;label.textContent='Confirme a leitura e a aceitação do termo para iniciar.';return;
   }

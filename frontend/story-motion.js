@@ -19,7 +19,7 @@ export function setupStoryMotion() {
     halo.style.transform = reduced.matches ? 'none' : `scale(${.94 + progress * .12}) rotate(${progress * 16}deg)`;
     leaves.forEach((leaf, index) => {
       const growth = Math.max(0, Math.min(1, (progress - index * .12) / .52));
-      leaf.style.opacity = String(.22 + growth * .78);
+      leaf.style.opacity = reduced.matches ? '1' : String(.22 + growth * .78);
       leaf.style.transform = reduced.matches ? 'none' : `scale(${.9 + growth * .1}) rotate(${(1 - growth) * (index % 2 ? -14 : 14)}deg)`;
     });
     const stage = Math.min(steps.length - 1, Math.floor(progress * steps.length));

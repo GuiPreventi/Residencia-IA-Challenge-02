@@ -12,6 +12,7 @@ const paths = {
   chat: '<path d="M20 11a8 8 0 0 1-8 8H4l-1 2V11a8.5 8.5 0 0 1 17 0Z"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>',
+  trend: '<path d="M4 4v16h16M8 15l4-5 3 2 5-6"/>',
   shield: '<path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6Z"/><path d="m8 12 3 3 5-6"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/>',
   wind: '<path d="M3 8h12a3 3 0 1 0-3-3M3 12h16a3 3 0 1 1-3 3M3 16h6a3 3 0 1 1-3 3"/>',
@@ -27,30 +28,47 @@ const paths = {
 const icon = (name, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || paths.leaf}</svg>`;
 const logo = '<span class="logo"><img src="assets/niksen.png" alt="Niksen"></span>';
 const escape = (s) => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const footer = () => `<footer><p>${icon('leaf')} Um espaço de escuta. Um passo de cada vez.</p><div><button data-action="privacy">Privacidade</button><span>·</span><button data-action="about">Sobre a Niksen</button><span>·</span><button data-action="help">Buscar apoio</button></div></footer>`;
+const footer = () => `<footer><div><button data-action="privacy">Privacidade</button><button data-action="about">Sobre a Niksen</button><button data-action="help">Buscar apoio</button></div></footer>`;
 function storyPresentation() {
   return `<div id="sobre-nos" class="story-intro">
-    <span class="story-kicker">${icon('leaf')} Bem-estar no trabalho</span>
-    <h1>O bem-estar começa<br>quando alguém escuta.</h1>
-    <p>A Niksen combina escuta anônima e inteligência artificial para ajudar a compreender sinais de esgotamento nas equipes.</p>
-    <p class="story-intro-detail">Um espaço para quem precisa falar. Uma visão mais humana para quem precisa cuidar.</p>
-    <a class="story-scroll-cue" href="#como-funciona"><span class="scroll-track"><span></span></span> Conheça o nosso jeito de escutar</a>
-    <div class="story-seed" aria-hidden="true">${icon('leaf')}<span>Uma escuta pode ser o começo.</span></div>
+    <h2>Escuta e bem&#8209;estar no trabalho</h2>
+    <p>Converse sobre sua rotina de trabalho em uma avaliação de 12 itens. O RH consulta indicadores coletivos para entender como a equipe está.</p>
+    <a class="story-scroll-cue" href="#como-funciona">Como funciona <span aria-hidden="true">↓</span></a>
+    <div class="mark-study" aria-hidden="true"><span class="niksen-symbol"><img src="assets/symbol.png" alt="" width="683" height="930"></span></div>
   </div>
   <div id="como-funciona" class="story-journey">
     <div class="journey-visual" aria-hidden="true">
       ${treeArtwork()}
-      <span class="growth-caption">Cuidado que ganha raízes.</span>
     </div>
-    <section class="journey-step"><span class="journey-symbol">${icon('chat')}</span><h2>Primeiro, espaço<br>para falar.</h2><p>Uma conversa acolhedora sobre a rotina de trabalho, inspirada no BAT-12. No seu tempo e com participação voluntária.</p></section>
-    <section class="journey-step"><span class="journey-symbol">${icon('user')}</span><h2>No seu tempo.<br>Por sua escolha.</h2><p>Participar é uma decisão sua. A conversa começa com o seu consentimento, e você pode interromper quando quiser.</p><span class="journey-detail">Uma escuta voluntária, respeitando seus limites.</span></section>
-    <section class="journey-step"><span class="journey-symbol">${icon('shield')}</span><h2>A sua voz.<br>A sua privacidade.</h2><p>A proposta é ouvir sem expor. Gestores e RH acessam indicadores coletivos, sem conversas ou resultados individuais.</p><span class="journey-detail">Resultados para grupos com pelo menos 5 participantes.</span></section>
-    <section class="journey-step"><span class="journey-symbol">${icon('leaf')}</span><h2>Um olhar para<br>a equipe inteira.</h2><p>A escuta se transforma em uma visão do bem-estar no trabalho, ajudando a liderança a perceber o que merece atenção.</p><span class="journey-detail">Apoio à compreensão. Sem diagnóstico clínico.</span></section>
-  </div>
-  <div class="story-closing"><span class="closing-line"></span><h2>Ouvir é o primeiro<br>passo para cuidar.</h2><p>É sobre pessoas. E sobre tornar o trabalho<br>um lugar melhor para elas.</p></div>`;
+    <section class="journey-step"><span class="journey-symbol">${icon('chat')}</span><h2>A conversa</h2><p>A Niksen faz perguntas sobre sua rotina com base no questionário BAT-12.</p></section>
+    <section class="journey-step"><span class="journey-symbol">${icon('user')}</span><h2>Seu consentimento</h2><p>Você escolhe se quer participar após ler o termo e pode interromper a conversa quando quiser.</p></section>
+    <section class="journey-step"><span class="journey-symbol">${icon('shield')}</span><h2>Seus resultados</h2><p>Você pode consultar suas avaliações no Acompanhamento. Os resultados ajudam a entender sua rotina e não são um diagnóstico clínico.</p></section>
+    <section class="journey-step"><span class="journey-symbol">${icon('leaf')}</span><h2>Relatórios de equipe</h2><p>O RH consulta apenas os resultados agregados, em grupos com pelo menos cinco participantes com avaliações completas.</p></section>
+  </div>`;
 }
 
 function renderAuth() {
-  app.innerHTML = `<div class="auth-page"><section class="auth-story" tabindex="0" aria-label="Apresentação da Niksen"><div class="story-header">${logo}<a class="story-about-link" href="#sobre-nos">Sobre nós</a></div>${storyPresentation()}<div class="story-footer"><div class="story-bottom">Uma conversa, sem pressa.<span>Feito para cuidar de pessoas.</span></div>${footer()}</div></section><section class="auth-content"><div class="auth-top"><span>Seu espaço de cuidado</span><button class="text-button" data-action="about">Conheça a Niksen ${icon('leaf')}</button></div><main id="main" class="auth-form-wrap" tabindex="-1"><div class="welcome-mark">${icon('leaf')}</div><h2>Que bom ter você aqui.</h2><p>Entre para acompanhar e cuidar da sua equipe.</p><form id="auth-form"><label for="email">E-mail de trabalho</label><input id="email" name="email" type="email" autocomplete="email" placeholder="voce@empresa.com.br" required maxlength="120"><div class="label-row"><label for="password">Senha</label><button type="button" class="text-button" data-action="forgot">Esqueci minha senha</button></div><div class="password-field"><input id="password" name="password" type="password" autocomplete="current-password" placeholder="Digite sua senha" minlength="1" required><button type="button" class="icon-button" data-action="password" aria-label="Mostrar senha" aria-pressed="false">${icon('eye')}</button></div><p class="demo-note">Use o acesso fornecido pelo administrador da sua empresa.</p><p id="login-error" role="alert" class="portal-error" hidden></p><button class="primary full" type="submit">Entrar no meu espaço</button></form></main><div class="auth-mobile-footer">${footer()}</div></section></div>`;
+  app.innerHTML = `<div class="auth-page">
+    <section class="auth-content" aria-label="Acesso">
+      <div class="auth-top"><span class="auth-mobile-logo">${logo}</span><a class="text-button" href="#sobre-nos">Sobre nós</a></div>
+      <main id="main" class="auth-form-wrap" tabindex="-1">
+        <h1>Entrar na Niksen</h1>
+        <p>Use o acesso fornecido pela sua empresa para abrir seu espaço.</p>
+        <form id="auth-form">
+          <label for="email">E-mail de trabalho</label>
+          <input id="email" name="email" type="email" autocomplete="email" placeholder="voce@empresa.com.br" required maxlength="120">
+          <div class="label-row"><label for="password">Senha</label><button type="button" class="text-button" data-action="forgot">Esqueci minha senha</button></div>
+          <div class="password-field"><input id="password" name="password" type="password" autocomplete="current-password" placeholder="Digite sua senha" minlength="1" required><button type="button" class="icon-button" data-action="password" aria-label="Mostrar senha" aria-pressed="false">${icon('eye')}</button></div>
+          <p id="login-error" role="alert" class="portal-error" hidden></p>
+          <button class="primary full" type="submit">Entrar no meu espaço</button>
+        </form>
+      </main>
+      ${footer()}
+    </section>
+    <section class="auth-story" aria-label="Apresentação da Niksen">
+      <div class="story-header">${logo}</div>
+      ${storyPresentation()}
+    </section>
+  </div>`;
 }
 initLogin({renderLogin:renderAuth,logo,icon,escape,modal});
