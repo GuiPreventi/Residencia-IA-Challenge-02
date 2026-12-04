@@ -1,0 +1,62 @@
+{
+  "bat_exaustao_mental": {
+    "pilar": "Exaustão",
+    "pergunta": "No trabalho, sinto-me mentalmente exausto(a)",
+    "codigo": "W_EX1"
+  },
+  "bat_exaustao_energia": {
+    "pilar": "Exaustão",
+    "pergunta": "Acho difícil recuperar minha energia depois de um dia de trabalho",
+    "codigo": "W_EX3"
+  },
+  "bat_exaustao_fisica": {
+    "pilar": "Exaustão",
+    "pergunta": "No trabalho, sinto-me fisicamente exausto(a)",
+    "codigo": "W_EX4"
+  },
+  "bat_distanc_entusiasmo": {
+    "pilar": "Distanciamento Mental",
+    "pergunta": "Eu luto para encontrar algum entusiasmo pelo meu trabalho",
+    "codigo": "W_MD1"
+  },
+  "bat_distanc_aversao": {
+    "pilar": "Distanciamento Mental",
+    "pergunta": "Sinto forte aversão pelo meu trabalho",
+    "codigo": "W_MD3"
+  },
+  "bat_distanc_pessimismo": {
+    "pilar": "Distanciamento Mental",
+    "pergunta": "Sou pessimista sobre o que meu trabalho significa para os outros",
+    "codigo": "W_MD5"
+  },
+  "bat_cog_foco": {
+    "pilar": "Prejuízo Cognitivo",
+    "pergunta": "Em meu trabalho, tenho dificuldade em manter o foco",
+    "codigo": "W_CC1"
+  },
+  "bat_cog_concentracao": {
+    "pilar": "Prejuízo Cognitivo",
+    "pergunta": "Tenho dificuldade em me concentrar quando estou trabalhando",
+    "codigo": "W_CC4"
+  },
+  "bat_cog_erros": {
+    "pilar": "Prejuízo Cognitivo",
+    "pergunta": "Cometo erros no trabalho porque minha mente está em outras coisas",
+    "codigo": "W_CC5"
+  },
+  "bat_emo_controle": {
+    "pilar": "Prejuízo Emocional",
+    "pergunta": "No trabalho, sinto-me incapaz de controlar as minhas emoções",
+    "codigo": "W_EC1"
+  },
+  "bat_emo_reconhecer": {
+    "pilar": "Prejuízo Emocional",
+    "pergunta": "Eu não me reconheço na maneira como reajo emocionalmente no trabalho",
+    "codigo": "W_EC2"
+  },
+  "bat_emo_exagero": {
+    "pilar": "Prejuízo Emocional",
+    "pergunta": "No trabalho, eu posso ter reações exageradas sem querer",
+    "codigo": "W_EC5"
+  }
+}

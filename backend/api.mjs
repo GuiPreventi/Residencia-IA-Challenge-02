@@ -3,6 +3,7 @@ import { openDatabase, transaction } from './database.mjs';
 import { mailConfigured, sendCredentials, mailFailure } from './mail.mjs';
 import { redactEmails } from './privacy.mjs';
 import { createRecovery } from './recovery.mjs';
+import { createChat } from './chat.mjs';
 
 export class ApiError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -24,7 +25,8 @@ const text = (value, max = 120) => { if (typeof value !== 'string' || !value.tri
 const flag = value => { if (![0, 1, false, true].includes(value)) fail(400, 'Permissão inválida.'); return Number(value); };
 export const publicUser = u => ({ id: u.PublicId, publicId: u.PublicId, isRH: u.IsRH === 1, isADM: u.IsADM === 1, teamId: u.IdEquipe, mustChangePassword: u.TrocarSenha === 1 });
 
-export function createApi({ db = openDatabase(), deliver = sendCredentials, deliverRecovery, reports } = {}) {
+export function createApi({ db = openDatabase(), deliver = sendCredentials, deliverRecovery, reports, agentWorkerFactory } = {}) {
+  const chat=createChat({db,fail,json,workerFactory:agentWorkerFactory});
   const recovery = createRecovery({db,send:deliverRecovery,body,json,fail});
   const drafts = new Map();
   const attempts = new Map();
@@ -79,7 +81,7 @@ export function createApi({ db = openDatabase(), deliver = sendCredentials, deli
         res.writeHead(200, { 'Content-Type':'application/json; charset=utf-8', 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff' });
         res.end(JSON.stringify({ profile })); return true;
       }
-      if (p === '/api/logout' && method === 'POST') { db.prepare('DELETE FROM SessaoWeb WHERE TokenHash=?').run(user.TokenHash); res.setHeader('Set-Cookie', cookie('', true)); json(res, 200, { ok: true }); return true; }
+      if (p === '/api/logout' && method === 'POST') { chat.cancelUser(user.IdUsuario);db.prepare('DELETE FROM SessaoWeb WHERE TokenHash=?').run(user.TokenHash); res.setHeader('Set-Cookie', cookie('', true)); json(res, 200, { ok: true }); return true; }
       if (p === '/api/password' && method === 'POST') {
         const data = await body(req); const newPassword = text(data.password, 256);
         if (newPassword.length < 12) fail(400, 'Use uma senha com pelo menos 12 caracteres.');
@@ -89,6 +91,7 @@ export function createApi({ db = openDatabase(), deliver = sendCredentials, deli
         res.setHeader('Set-Cookie', cookie('', true)); json(res, 200, { ok: true }); return true;
       }
       if (user.TrocarSenha) fail(403, 'Troque sua senha temporária antes de continuar.');
+      if(await chat.route({req,res,url,user,data:()=>body(req)}))return true;
       if (p.startsWith('/api/admin/')) {
         if (!user.IsADM) fail(403, 'Acesso exclusivo de administradores.');
         if (p === '/api/admin/teams' && method === 'GET') { json(res, 200, { teams: teams(), mailConfigured: mailConfigured() }); return true; }
@@ -146,5 +149,5 @@ export function createApi({ db = openDatabase(), deliver = sendCredentials, deli
       json(res, error.status || 500, { error: error.status ? error.message : 'Não foi possível concluir a operação.' }); return true;
     }
   }
-  return { route, db, drainRecovery:recovery.drain };
+  return { route, db, drainRecovery:recovery.drain, closeChat:chat.close };
 }
