@@ -1,4 +1,9 @@
+import { consentTerm } from './chat-consent.js';
+
 let pendingPoll;
+let startingOwner;
+let landingOwner;
+
 export function stopChatPolling(){clearTimeout(pendingPoll);}
 export function mountChat(context){
   stopChatPolling();
@@ -10,38 +15,95 @@ function showError(context,error){
 }
 function busy(form){form?.setAttribute('aria-busy','true');for(const field of form?.querySelectorAll('button,textarea,input')||[])field.disabled=true;}
 function idle(form){form?.removeAttribute('aria-busy');for(const field of form?.querySelectorAll('button,textarea,input')||[])field.disabled=false;}
-function consent(context,message=''){
-  context.dialog('Antes de começar, um combinado.',`<p>A participação é voluntária. A Niksen conversa sobre os 12 itens do BAT e não faz diagnóstico nem substitui um profissional.</p><p>O texto da conversa fica apenas em memória. Ao concluir, guardamos as frequências, notas e scores vinculados ao seu ID e à equipe cadastrada pelo administrador. Você vê seus resultados; o RH recebe apenas os resultados coletivos.</p><p>Você pode pular perguntas ou encerrar quando quiser. Itens pulados deixam a avaliação incompleta; nesse caso, você poderá retomá-los. Encerrar antes da conclusão descarta a conversa em andamento.</p><form id="portal-chat-consent"><label class="consent-check"><input name="consent" type="checkbox" required><span>Li e concordo em participar desta conversa e registrar os resultados descritos acima.</span></label><input type="hidden" name="initialMessage" value="${context.ui.escape(message)}"><p role="alert" class="portal-error" hidden></p><button type="submit" class="primary full">Concordar e iniciar</button></form>`);
+function symbol(){
+  return '<span class="niksen-symbol" role="img" aria-label="Símbolo da Niksen"><img src="assets/symbol.png" alt="" width="683" height="930" draggable="false"></span>';
+}
+function landing(){
+  return `<section class="chat-entry" aria-labelledby="chat-preview-title"><h1 id="chat-preview-title" class="sr-only">Iniciar uma conversa com a Niksen</h1>
+    <div class="chat-entry-card"><div class="entry-emblem"><span class="entry-orbit" aria-hidden="true"></span><span class="entry-orbit inner" aria-hidden="true"></span>${symbol()}</div>
+      <button type="button" class="primary chat-start-button" data-portal="chat-start" aria-haspopup="dialog"><span>Iniciar</span></button>
+    </div><p id="chat-error" class="portal-error" role="alert" hidden></p>
+  </section>`;
+}
+function preparing(poll=false){
+  return `<section class="chat-starting ${poll?'chat-preview':''}" data-busy="${poll}" aria-labelledby="chat-preview-title">
+    <div class="chat-starting-mark" aria-hidden="true">${symbol()}<span class="starting-ring"></span></div>
+    <div class="chat-starting-copy" role="status"><h1 id="chat-preview-title" tabindex="-1">Vamos começar com calma.</h1><p>A Niksen está preparando a primeira mensagem<span class="starting-dots" aria-hidden="true"><i></i><i></i><i></i></span></p></div>
+  </section>`;
+}
+function syncConsent(form){
+  form.querySelector('[type=submit]').disabled=form.getAttribute('aria-busy')==='true'||![...form.querySelectorAll('input[required]')].every(input=>input.checked);
+}
+function consent(context){
+  if(document.querySelector('#modal').open)return;
+  context.dialog('Termo de consentimento',`<p class="consent-intro">Antes de conversar, conheça como sua participação e seus dados serão tratados.</p>
+    <div class="consent-document" role="region" aria-label="Texto completo do termo de consentimento" tabindex="0">${consentTerm}</div>
+    <form id="portal-chat-consent">
+      <label class="consent-check"><input name="read" type="checkbox" required><span>Confirmo que li todo o termo de consentimento.</span></label>
+      <label class="consent-check"><input name="consent" type="checkbox" required><span>Aceito o termo e concordo em participar voluntariamente desta conversa e registrar os resultados descritos.</span></label>
+      <p role="alert" class="portal-error" hidden></p>
+      <div class="consent-actions"><button type="button" class="text-button" data-portal="chat-consent-close">Agora não</button><button type="submit" class="primary" disabled>Aceitar e iniciar</button></div>
+    </form>`);
+  const modal=document.querySelector('#modal'),form=modal.querySelector('form');
+  modal.classList.add('chat-consent');
+  modal.querySelector('.close').dataset.portal='chat-consent-close';
+  const cancel=event=>{event.preventDefault();if(form.getAttribute('aria-busy')!=='true')void closeConsent(context);};
+  const change=()=>syncConsent(form);
+  modal.addEventListener('cancel',cancel);
+  form.addEventListener('change',change);
+  modal.addEventListener('close',()=>{
+    modal.classList.remove('chat-consent');delete modal.dataset.closing;
+    modal.removeEventListener('cancel',cancel);form.removeEventListener('change',change);
+  },{once:true});
+  // The complete document gets the initial focus; the native dialog traps Tab.
+  modal.querySelector('.consent-document').focus({preventScroll:true});
+}
+async function closeConsent(context){
+  const modal=document.querySelector('#modal');
+  if(!modal.open||modal.dataset.closing)return;
+  modal.dataset.closing='true';
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const style=getComputedStyle(modal);
+  const animation=modal.animate([{opacity:style.opacity,transform:style.transform},{opacity:0,transform:reduced?'scale(1)':'scale(.96)'}],{duration:reduced?120:200,easing:style.getPropertyValue('--ease-out').trim()});
+  await animation.finished.catch(()=>{});
+  context.closeDialog();animation.cancel();
+  if(context.isView('chat')&&modal.querySelector('form')?.getAttribute('aria-busy')!=='true')document.querySelector('[data-portal=chat-start]')?.focus({preventScroll:true});
 }
 
 export async function renderChatPreview(context){
-  const {ui,request}=context,e=ui.escape;
+  const {ui,request}=context,e=ui.escape,owner=context.session.publicId;
+  if(startingOwner===owner)return preparing();
   const {conversation:c}=await request('/me/chat');
   const active=c?.state==='active',messages=c?.messages||[],waiting=!!c?.busy;
   const closed=c&&!active;
-  const suggestions=[['sun','Como foi o seu dia?','Comece por onde fizer sentido.','Quero falar sobre como foi meu dia no trabalho.'],['wind','Minha cabeça está cheia','Um pensamento de cada vez.','Minha cabeça está cheia e gostaria de organizar meus pensamentos.'],['cup','Só quero conversar','Não precisa ter um motivo.','Quero conversar sobre como tenho me sentido no trabalho.']];
-  return `<section class="chat-preview" data-id="${c?.id||''}" data-turn="${c?.turn||0}" data-state="${c?.state||''}" data-busy="${waiting}" aria-labelledby="chat-preview-title">
+  if(!c||(!active&&c.state!=='incomplete'&&(landingOwner===owner||!messages.length)))return landing();
+  if(active&&!messages.length)return preparing(true);
+  return `<section class="chat-preview" data-id="${c.id}" data-turn="${c.turn}" data-state="${c.state}" data-busy="${waiting}" aria-labelledby="chat-preview-title">
     <div class="chat-heading"><span class="pill">${ui.icon('leaf')} Um espaço para você</span><div class="chat-actions">${active?'<button type="button" class="text-button" data-portal="chat-cancel">Encerrar conversa</button>':''}<button type="button" class="text-button" data-portal="chat-reset">${ui.icon('plus')} Nova conversa</button></div></div>
-    <div class="chat-center">${messages.length?`<h1 id="chat-preview-title" class="sr-only">Conversa com a Niksen</h1><section class="conversation" aria-label="Sua conversa"><div class="conversation-caption">Uma conversa no seu tempo</div><div id="messages" role="log" aria-live="polite">${messages.map(m=>`<article class="message ${m.role==='user'?'user':'assistant'}">${m.role==='assistant'?`<span class="assistant-symbol">${ui.icon('leaf')}</span><span class="assistant-label">Niksen</span>`:''}<p>${e(m.text)}</p></article>`).join('')}</div></section>`:`<div class="welcome"><div class="little-plant">${ui.icon('leaf')}</div><h1 id="chat-preview-title">Como você chega hoje?</h1><p>Pode ser um dia difícil, uma ideia solta ou só vontade de falar.<br>Aqui, você não precisa encontrar as palavras certas.</p><h2>Pode ir devagar.</h2></div>`}
+    <div class="chat-center"><h1 id="chat-preview-title" class="sr-only">Conversa com a Niksen</h1><section class="conversation" aria-label="Sua conversa"><div class="conversation-caption">Uma conversa no seu tempo</div><div id="messages" role="log" aria-live="polite">${messages.map(m=>`<article class="message ${m.role==='user'?'user':'assistant'}">${m.role==='assistant'?`<span class="assistant-symbol">${ui.icon('leaf')}</span><span class="assistant-label">Niksen</span>`:''}<p>${e(m.text)}</p></article>`).join('')}</div></section>
     <p id="chat-error" role="alert" class="portal-error" hidden></p>
-    ${closed?`<div class="conversation-complete"><div><strong>${c.state==='completed'?'Sua avaliação foi concluída.':c.state==='incomplete'?'Ainda há itens sem resposta.':c.state==='expired'?'Esta conversa expirou.':'Esta conversa foi encerrada.'}</strong><p>${c.state==='completed'?'Os resultados já estão disponíveis no Acompanhamento.':c.state==='incomplete'?`${c.answered??'Alguns'} de 12 itens respondidos. Responda os itens pendentes para concluir a análise.`:'Inicie uma nova conversa quando quiser.'}</p></div>${c.state==='incomplete'?'<button type="button" class="secondary" data-portal="chat-resume">Responder itens pendentes</button>':''}${c.evaluationId?'<button type="button" class="text-button" data-portal="nav" data-view="mine">Ver Acompanhamento</button>':''}</div>`:`<div class="composer-area"><p id="chat-wait" role="status" ${waiting?'':'hidden'}>A Niksen está preparando a próxima mensagem…</p><form id="portal-chat" class="composer" aria-describedby="chat-note" ${waiting?'aria-busy="true"':''}><label class="sr-only" for="chat-preview-message">Sua mensagem</label><textarea id="chat-preview-message" name="message" rows="2" maxlength="800" required placeholder="${active?'Escreva no seu tempo…':'O que está passando por aí?'}" ${waiting?'disabled':''}></textarea><div class="composer-bottom"><span>${ui.icon('chat')} Uma conversa, sem pressa</span><button class="send" type="submit" aria-label="Enviar mensagem" ${waiting?'disabled':''}>${ui.icon('send')}</button></div></form>${!active?`<section class="suggestions"><h3>Se ajudar, comece por aqui</h3><div class="suggestion-grid">${suggestions.map(([symbol,title,description,prompt])=>`<button type="button" class="suggestion" data-portal="chat-prompt" data-prompt="${e(prompt)}">${ui.icon(symbol)}<strong>${title}</strong><span>${description}</span></button>`).join('')}</div></section>`:''}</div>`}
+    ${closed?`<div class="conversation-complete"><div><strong>${c.state==='completed'?'Sua avaliação foi concluída.':c.state==='incomplete'?'Ainda há itens sem resposta.':c.state==='expired'?'Esta conversa expirou.':'Esta conversa foi encerrada.'}</strong><p>${c.state==='completed'?'Os resultados já estão disponíveis no Acompanhamento.':c.state==='incomplete'?`${c.answered??'Alguns'} de 12 itens respondidos. Responda os itens pendentes para concluir a análise.`:'Inicie uma nova conversa quando quiser.'}</p></div>${c.state==='incomplete'?'<button type="button" class="secondary" data-portal="chat-resume">Responder itens pendentes</button>':''}${c.evaluationId?'<button type="button" class="text-button" data-portal="nav" data-view="mine">Ver Acompanhamento</button>':''}</div>`:`<div class="composer-area"><p id="chat-wait" role="status" ${waiting?'':'hidden'}>A Niksen está preparando a próxima mensagem…</p><form id="portal-chat" class="composer" aria-describedby="chat-note" ${waiting?'aria-busy="true"':''}><label class="sr-only" for="chat-preview-message">Sua mensagem</label><textarea id="chat-preview-message" name="message" rows="2" maxlength="800" required placeholder="Escreva no seu tempo…" ${waiting?'disabled':''}></textarea><div class="composer-bottom"><span>${ui.icon('chat')} Uma conversa, sem pressa</span><button class="send" type="submit" aria-label="Enviar mensagem" ${waiting?'disabled':''}>${ui.icon('send')}</button></div></form></div>`}
     <p id="chat-note" class="chat-disclaimer">A Niksen não faz diagnósticos e não substitui acompanhamento profissional. Você pode pular perguntas ou encerrar quando quiser.</p></div><div class="care-note">${ui.icon('leaf')} Você não precisa dar conta de tudo para merecer cuidado.</div>
   </section>`;
 }
 
 export async function handleChatPreviewClick(action,button,context){
-  const panel=document.querySelector('.chat-preview'),field=document.querySelector('#chat-preview-message');
-  if(action==='chat-prompt'&&field){field.value=button.dataset.prompt;field.focus();return;}
+  const panel=document.querySelector('.chat-preview');
+  if(action==='chat-start'){if(startingOwner!==context.session.publicId)consent(context);return;}
+  if(action==='chat-consent-close'){
+    if(document.querySelector('#portal-chat-consent')?.getAttribute('aria-busy')!=='true')await closeConsent(context);
+    return;
+  }
   if(action==='chat-reset'||action==='chat-cancel'){
     if(panel?.dataset.state==='active'||panel?.dataset.state==='incomplete'){
-      context.dialog('Encerrar esta conversa?',`<p>As respostas desta conversa em andamento serão descartadas. Você poderá começar novamente depois.</p><button type="button" class="primary" data-portal="chat-confirm-cancel" data-new="${action==='chat-reset'}">Encerrar conversa</button>`);
-    }else if(action==='chat-reset')consent(context);
+      context.dialog('Encerrar esta conversa?',`<p>As respostas desta conversa em andamento serão descartadas. Você poderá começar novamente depois.</p><button type="button" class="primary" data-portal="chat-confirm-cancel">Encerrar conversa</button>`);
+    }else if(action==='chat-reset'){landingOwner=context.session.publicId;await context.render();document.querySelector('[data-portal=chat-start]')?.focus({preventScroll:true});}
     return;
   }
   if(action==='chat-confirm-cancel'){
     button.disabled=true;await context.request(`/me/chat/${panel.dataset.id}/cancel`,{method:'POST',body:{}});context.closeDialog();
-    if(context.isView('chat'))await context.render();
-    if(button.dataset.new==='true'&&context.isView('chat'))consent(context);return;
+    landingOwner=context.session.publicId;
+    if(context.isView('chat')){await context.render();document.querySelector('[data-portal=chat-start]')?.focus({preventScroll:true});}return;
   }
   if(action==='chat-resume'){
     button.disabled=true;
@@ -51,20 +113,32 @@ export async function handleChatPreviewClick(action,button,context){
 
 export async function handleChatSubmit(form,values,context){
   if(!['portal-chat','portal-chat-consent'].includes(form.id))return;
+  const accepting=form.id==='portal-chat-consent',owner=context.session.publicId;
+  if(accepting&&(values.read!=='on'||values.consent!=='on')){
+    const label=form.querySelector('[role=alert]');label.hidden=false;label.textContent='Confirme a leitura e a aceitação do termo para iniciar.';return;
+  }
   const panel=document.querySelector('.chat-preview');
-  if(form.id==='portal-chat'&&panel.dataset.state!=='active'){consent(context,values.message);return;}
+  if(!accepting&&panel?.dataset.state!=='active')return;
+  if(accepting&&startingOwner===owner)return;
   busy(form);const waiting=document.querySelector('#chat-wait');if(waiting)waiting.hidden=false;
   try{
-    let conversation;
-    if(form.id==='portal-chat-consent'){
-      if(values.consent!=='on')throw Error('Confirme seu consentimento antes de iniciar.');
-      ({conversation}=await context.request('/me/chat/start',{method:'POST',body:{consent:true}}));
-      if(values.initialMessage&&conversation.state==='active')({conversation}=await context.request(`/me/chat/${conversation.id}/messages`,{method:'POST',body:{message:values.initialMessage,turn:conversation.turn}}));
-      context.closeDialog();
+    if(accepting){
+      startingOwner=owner;landingOwner=undefined;
+      await closeConsent(context);
+      if(context.isView('chat')){
+        document.querySelector('#portal-content').innerHTML=preparing();
+        document.querySelector('#chat-preview-title')?.focus({preventScroll:true});
+      }
+      // Only the agent starts the conversation. No user message is manufactured here.
+      await context.request('/me/chat/start',{method:'POST',body:{consent:true}});
+      if(startingOwner===owner)startingOwner=undefined;
     }else await context.request(`/me/chat/${panel.dataset.id}/messages`,{method:'POST',body:{message:values.message,turn:Number(panel.dataset.turn)}});
     if(context.isView('chat')){await context.render();document.querySelector('#chat-preview-message')?.focus({preventScroll:true});document.querySelector('.composer-area,.conversation-complete')?.scrollIntoView({block:'nearest'});}
   }catch(error){
-    if(form.id==='portal-chat-consent'){const label=form.querySelector('[role=alert]');label.hidden=false;label.textContent=error.message;}
-    else {showError(context,error);if([503,504].includes(error.status))context.showNotice('A conversa foi encerrada por uma falha no serviço de IA. Abra uma nova conversa para tentar novamente.','error');}
-  }finally{idle(form);if(waiting?.isConnected)waiting.hidden=true;}
+    if(accepting){
+      if(startingOwner===owner)startingOwner=undefined;
+      landingOwner=owner;
+      if(context.isView('chat')){await context.render();showError(context,error);document.querySelector('[data-portal=chat-start]')?.focus({preventScroll:true});}
+    }else {showError(context,error);if([503,504].includes(error.status))context.showNotice('A conversa foi encerrada por uma falha no serviço de IA. Abra uma nova conversa para tentar novamente.','error');}
+  }finally{idle(form);if(accepting)syncConsent(form);if(waiting?.isConnected)waiting.hidden=true;}
 }

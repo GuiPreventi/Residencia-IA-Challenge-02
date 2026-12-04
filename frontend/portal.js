@@ -99,5 +99,5 @@ document.addEventListener('submit',async event=>{
     if(form.id==='portal-edit-user'){await request('/admin/users/'+form.dataset.id,{method:'PUT',body:{teamId:values.teamId||null,isRH:values.role==='rh'?1:0,isADM:values.role==='adm'?1:0,active:Number(values.active)}});closeDialog();await render();showNotice('Acesso atualizado.');}
     if(reportViews)await reportViews.handleSubmit(form,values,portalContext());
   }catch(error){showNotice(error.message,'error');if(form.id==='portal-create-user'){createStatus(error.message,'error');if(error.status===502){draft=null;const output=$('#generated-password');if(output)output.textContent='O e-mail não foi enviado. Gere uma nova senha para tentar novamente.';}}if($('#modal').open){const p=document.createElement('p');p.role='alert';p.textContent=error.message;$('#modal').append(p);}}
-  finally{delete form.dataset.submitting;form.removeAttribute('aria-busy');if(button?.isConnected){button.disabled=false;button.textContent=buttonLabel;}}
+  finally{delete form.dataset.submitting;form.removeAttribute('aria-busy');if(button?.isConnected){button.disabled=form.id==='portal-chat-consent'&&[...form.querySelectorAll('input[required]')].some(input=>!input.checked);button.textContent=buttonLabel;}}
 });
