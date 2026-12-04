@@ -27,14 +27,14 @@ export function setupPasswordRecovery({modal,escape,onReset}) {
     const data = Object.fromEntries(new FormData(form)), button=form.querySelector('button[type=submit]'), error=form.querySelector('[role=alert]');
     error.hidden=true;
     if (form.id==='recovery-reset' && data.password!==data.confirmation) { error.textContent='A confirmação da senha está diferente.';error.hidden=false;return; }
-    form.dataset.busy='1';button.disabled=true;const label=button.textContent;button.textContent='Aguarde…';
+    form.dataset.busy='1';form.setAttribute('aria-busy','true');button.disabled=true;const label=button.textContent;button.textContent='Aguarde…';
     try {
       const reset=form.id==='recovery-reset';
       const result=await request(reset?'/password/reset':'/password/recover',{method:'POST',body:reset?{...data,token}:data});
       if (reset) {token='';onReset();}
       show(reset?'Senha alterada':'Confira seu e-mail',`<p role="status">${escape(result.message)}</p><button type="button" class="primary full" data-action="close">Voltar ao login</button>`);
     } catch(failure) { error.textContent=failure.message;error.hidden=false; }
-    finally { delete form.dataset.busy;button.disabled=false;button.textContent=label; }
+    finally { delete form.dataset.busy;form.removeAttribute('aria-busy');button.disabled=false;button.textContent=label; }
   });
   return {open,showReset,hasToken};
 }
