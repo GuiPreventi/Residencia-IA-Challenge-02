@@ -23,7 +23,7 @@ test('Comando único recarrega o backend, reutiliza serviços e encerra apenas o
   let output = '';
   const child = spawn(process.execPath, ['backend/run-all.mjs', '--dev', '--no-open'], {
     cwd: projectRoot, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-    env: { ...process.env, PORT: port, GRAFICOS_API_URL: graph.url, OLLAMA_HOST: ollama.url, OLLAMA_MODEL: 'fixture-model',
+    env: { ...process.env, AGENT1_AUTO_START:'0', PORT: port, GRAFICOS_API_URL: graph.url, OLLAMA_HOST: ollama.url, OLLAMA_MODEL: 'fixture-model',
       PYTHON_EXECUTABLE: 'must-not-be-started', OLLAMA_EXECUTABLE: 'must-not-be-started', NIKSEN_DB_PATH: path.join(directory, 'test.db') },
   });
   const exited = new Promise(resolve => child.once('exit', resolve));

@@ -5,6 +5,7 @@ import os from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { projectRoot, pythonExecutable, runtimeDir } from './config.mjs';
 import { openBrowser } from './open-browser.mjs';
+import { agent1Runtime } from './agent1-runtime.mjs';
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -107,7 +108,7 @@ export async function runAll(args = process.argv.slice(2)) {
   }
 
   try {
-    console.log('Iniciando Niksen: sistema, API de gráficos e Ollama. Ctrl+C encerra os serviços deste comando.');
+    console.log('Iniciando Niksen: sistema, API de gráficos e serviços de IA. Ctrl+C encerra os serviços deste comando.');
     const graphUrl = process.env.GRAFICOS_API_URL || 'http://127.0.0.1:8000';
     const ollamaHost = process.env.OLLAMA_HOST || 'http://127.0.0.1:11434';
     const ollamaUrl = ollamaHost.includes('://') ? ollamaHost : `http://${ollamaHost}`;
@@ -126,10 +127,17 @@ export async function runAll(args = process.argv.slice(2)) {
       const installed = await probe(ollamaUrl, '/api/tags', data => data.models?.some(item => item.name === model || item.model === model));
       if (!installed) console.warn(`[IA] O modelo ainda precisa ser preparado uma vez: ollama pull ${model}`);
     } else {
-      console.warn('[IA] Instale ou configure o Ollama para gerar análises. Login e administração continuam disponíveis.');
+      console.warn('[Agente 2] Ollama indisponível para análises textuais. O servidor do Agente 1 é configurado separadamente.');
     }
     const rag = path.resolve(projectRoot, process.env.AGENT_WORKDIR || 'backend/upstream', 'BancoDados', 'chroma.sqlite3');
     if (!fs.existsSync(rag)) console.warn('[RAG] Base ainda não indexada. Execute npm.cmd run index-rag após resolver as dependências locais.');
+    if(process.env.AGENT1_AUTO_START!=='0'&&((process.env.LLM_BACKEND||'openai')!=='ollama'||!!process.env.OPENAI_BASE_URL)){
+      const runtime=agent1Runtime();
+      const online=await probe(runtime.base.href,runtime.base.pathname.replace(/\/$/,'')+'/models',data=>Array.isArray(data.data));
+      if(online)console.log('[Agente 1] Servidor compatível com OpenAI já está disponível.');
+      else if(runtime.ready){launch('Bonsai',runtime.executable,runtime.args);console.log('[Agente 1] Carregando o Bonsai local. A primeira conversa estará disponível após o carregamento do modelo.');}
+      else console.warn('[Agente 1] Configure o servidor local ou execute npm.cmd run install:agent1 para instalar o Bonsai.');
+    }
     const development = args.includes('--dev');
     app = launch('sistema', process.execPath, [
       ...(development ? ['--watch', '--watch-preserve-output'] : []),

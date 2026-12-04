@@ -6,12 +6,14 @@
     "start": "node backend/run-all.mjs",
     "dev:web": "node frontend/server.mjs --dev",
     "start:web": "node frontend/server.mjs",
-    "check": "npm --prefix frontend run check && node --check backend/api.mjs && node --check backend/reports.mjs && node --check backend/run-all.mjs && node --check backend/recovery.mjs",
+    "check": "npm --prefix frontend run check && node --check backend/api.mjs && node --check backend/reports.mjs && node --check backend/run-all.mjs && node --check backend/recovery.mjs && node --check backend/chat.mjs && node --check backend/agent1-worker.mjs",
     "test": "node --test backend/tests/*.test.mjs",
     "seed": "node backend/seed.mjs",
     "mail:check": "node backend/check-mail.mjs",
     "graphs": "node backend/graphs.mjs",
-    "index-rag": "node backend/index-rag.mjs"
+    "index-rag": "node backend/index-rag.mjs",
+    "install:agent1": "node backend/install-agent1.mjs",
+    "agent1": "node backend/serve-agent1.mjs"
   },
   "dependencies": {
     "nodemailer": "^10.6.2"
