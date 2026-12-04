@@ -30,7 +30,7 @@ export async function handleClick(action,button,context) {
   if(action==='open-own'||action==='open-team-report'){selected=Number(button.dataset.id);await context.render({focus:true});}
   if(action==='back-teams'){team=null;selected=null;await context.render({focus:true});}
   if(action==='back-reports'){selected=null;await context.render({focus:true});}
-  if(action==='generate-own'){button.disabled=true;context.showNotice('Gerando análise. Aguarde a consulta ao agente…');await context.request(`/me/evaluations/${selected}/generate`,{method:'POST',body:{}});await context.render();context.showNotice('Análise gerada.','success');}
+  if(action==='generate-own'){button.disabled=true;context.showNotice('Gerando análise. Aguarde a consulta ao agente…','pending');await context.request(`/me/evaluations/${selected}/generate`,{method:'POST',body:{}});await context.render();context.showNotice('Análise gerada.','success');}
   if(action==='download-pdf'||action==='download-html'){
     button.disabled=true;const format=action==='download-pdf'?'pdf':'html';const path=personal?`/me/evaluations/${selected}`:`/rh/reports/${selected}`;
     const response=await fetch('/api'+path+'/'+format,{credentials:'same-origin'});if(!response.ok){const error=await response.json();throw Error(error.error);}const url=URL.createObjectURL(await response.blob());const link=document.createElement('a');link.href=url;link.download=`relatorio-niksen.${format}`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -41,7 +41,7 @@ export async function handleSubmit(form, values, context) {
   const currentTeam = team;
   form.setAttribute('aria-busy', 'true');
   form.querySelector('button').textContent = 'Gerando análise…';
-  context.showNotice('Gerando relatório semanal. Aguarde a consulta ao agente…');
+  context.showNotice('Gerando relatório semanal. Aguarde a consulta ao agente…', 'pending');
   const result = await context.request(`/rh/teams/${currentTeam.id}/reports`, {method:'POST', body:{date:values.date}});
   if (!context.isView('rh') || team !== currentTeam) return;
   selected = result.id;

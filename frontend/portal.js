@@ -29,7 +29,7 @@ function showNotice(message, kind = 'info') {
   noticeKind = kind;
   const status = $('#portal-notice');
   if (!status) return;
-  if (status.dataset.kind === kind && status.textContent === message) return;
+  if (status.dataset.kind === kind && (status.lastChild?.textContent ?? '') === message) return;
   status.dataset.kind = kind;
   status.textContent = message;
   if (kind === 'success') {
@@ -39,6 +39,12 @@ function showNotice(message, kind = 'info') {
     check.innerHTML = ui.icon('check');
     check.querySelector('path')?.setAttribute('pathLength', '1');
     status.prepend(check);
+  } else if (kind === 'pending' || kind === 'error') {
+    const icon = document.createElement('span');
+    icon.className = kind === 'pending' ? 'request-spinner' : 'notice-error-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    if (kind === 'error') icon.textContent = '!';
+    status.prepend(icon);
   }
 }
 function createStatus(message,kind='info') { const status=$('#create-user-status');if(status){status.hidden=!message;status.textContent=message;status.dataset.kind=kind;status.setAttribute('role',kind==='error'?'alert':'status');} }
@@ -168,14 +174,22 @@ export async function render({ focus = false, loading = false } = {}) {
     if (version !== renderVersion || !content.isConnected) return;
     const previousFocus = content.contains(document.activeElement) && document.activeElement.id;
     const skeleton = content.querySelector('.view-skeleton');
+    const skeletonOpacity = skeleton ? getComputedStyle(skeleton).opacity : '0';
     content.innerHTML = markup;
     if (skeleton) {
-      skeleton.classList.add('is-leaving');
-      content.append(skeleton);
-      const [animation] = skeleton.getAnimations();
-      if (animation) animation.finished.catch(() => {}).then(() => skeleton.remove());
-      else skeleton.remove();
-      content.firstElementChild.classList.add('view-reveal');
+      const stage = currentView === 'chat' ? [content.firstElementChild] : [...content.children].slice(0, 3);
+      stage.forEach((part, index) => {
+        part.style.setProperty('--reveal-step', index);
+        part.classList.add('view-reveal');
+      });
+      if (Number(skeletonOpacity) > 0) {
+        skeleton.style.opacity = skeletonOpacity;
+        skeleton.classList.add('is-leaving');
+        content.append(skeleton);
+        const [animation] = skeleton.getAnimations();
+        if (animation) animation.finished.catch(() => {}).then(() => skeleton.remove());
+        else skeleton.remove();
+      }
     }
     reportViews?.mount?.(currentView, context);
     if (currentView === 'chat') mountChat(context);
@@ -228,10 +242,15 @@ document.addEventListener('submit',async event=>{
   const buttonLabel=button?.textContent;
   try {
     if(form.id==='portal-chat'||form.id==='portal-chat-consent'){await handleChatSubmit(form,values,portalContext());return;}
-    if(form.id==='portal-password'){if(values.password!==values.confirm)throw Error('A confirmação da senha está diferente.');await request('/password',{method:'POST',body:values});session=null;ui.onExit();return;}
+    form.setAttribute('aria-busy', 'true');
+    if(form.id==='portal-password'){
+      if(values.password!==values.confirm)throw Error('A confirmação da senha está diferente.');
+      if(button)button.textContent='Salvando…';
+      await request('/password',{method:'POST',body:values});
+      session=null;ui.onExit();return;
+    }
     if(form.id==='portal-team'){
       const key=form.dataset.id;
-      form.setAttribute('aria-busy','true');
       button.textContent='Salvando…';
       await request('/admin/teams'+(key?'/'+key:''),{method:key?'PUT':'POST',body:values});
       closeDialog();
@@ -239,7 +258,11 @@ document.addEventListener('submit',async event=>{
       showNotice('Equipe salva.','success');
     }
     if(form.id==='portal-create-user'){if(!draft)throw Error('Gere uma senha aleatória antes de cadastrar.');createStatus('Enviando o e-mail de acesso. Aguarde…');form.setAttribute('aria-busy','true');if(button)button.textContent='Enviando e-mail…';const created=await request('/admin/users',{method:'POST',body:{email:values.email,draft:draft.draft,teamId:values.teamId||null,isRH:values.role==='rh'?1:0,isADM:values.role==='adm'?1:0}});draft=null;await render();const message=`Usuário ${created.publicId} cadastrado com sucesso. Confira a caixa de entrada e o spam.`;showNotice(message,'success');}
-    if(form.id==='portal-edit-user'){await request('/admin/users/'+form.dataset.id,{method:'PUT',body:{teamId:values.teamId||null,isRH:values.role==='rh'?1:0,isADM:values.role==='adm'?1:0,active:Number(values.active)}});closeDialog();await render({focus:true});showNotice('Acesso atualizado.','success');}
+    if(form.id==='portal-edit-user'){
+      if(button)button.textContent='Salvando…';
+      await request('/admin/users/'+form.dataset.id,{method:'PUT',body:{teamId:values.teamId||null,isRH:values.role==='rh'?1:0,isADM:values.role==='adm'?1:0,active:Number(values.active)}});
+      closeDialog();await render({focus:true});showNotice('Acesso atualizado.','success');
+    }
     if(reportViews)await reportViews.handleSubmit(form,values,portalContext());
   }catch(error){showNotice(error.message,'error');if(form.id==='portal-create-user'){createStatus(error.message,'error');if(error.status===502){draft=null;const output=$('#generated-password');if(output)output.textContent='O e-mail não foi enviado. Gere uma nova senha para tentar novamente.';}}if($('#modal').open){const p=document.createElement('p');p.role='alert';p.textContent=error.message;$('#modal').append(p);}}
   finally{delete form.dataset.submitting;form.removeAttribute('aria-busy');if(button?.isConnected){button.disabled=form.id==='portal-chat-consent'&&[...form.querySelectorAll('input[required]')].some(input=>!input.checked);button.textContent=buttonLabel;}}

@@ -1,15 +1,47 @@
 let selection=null;
 let stopUpdates=()=>{};
 let latest=null;
+let previousMeters;
 export function unmountPersonalAnalysis(){stopUpdates();stopUpdates=()=>{};}
-export function resetPersonalAnalysis(){unmountPersonalAnalysis();selection=null;latest=null;}
+export function resetPersonalAnalysis(){unmountPersonalAnalysis();selection=null;latest=null;previousMeters=undefined;}
 const number=value=>Number.isFinite(value)?new Intl.NumberFormat('pt-BR',{maximumFractionDigits:2}).format(value):'—';
 export async function changePersonalPeriod(event,context){if(event.target.id==='analysis-period'){selection=event.target.value;await context.render();}}
 
+function meter(key, fraction) {
+  const fill = Math.min(1, Math.max(0, fraction));
+  return `<div class="progress" aria-hidden="true"><span data-meter="${key}" style="transform:scaleX(${fill})"></span></div>`;
+}
+
+function captureMeters(panel) {
+  const bars = panel ? [...panel.querySelectorAll('[data-meter]')] : [];
+  return new Map(bars.map(bar => [
+    bar.dataset.meter,
+    { target: bar.style.transform, visible: getComputedStyle(bar).transform }
+  ]));
+}
+
+function revealMeters(panel, previous) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const style = getComputedStyle(panel);
+  const duration = parseFloat(style.getPropertyValue('--motion-panel'));
+  const easing = style.getPropertyValue('--ease-out').trim();
+  for (const bar of panel.querySelectorAll('[data-meter]')) {
+    const target = bar.style.transform;
+    const old = previous?.get(bar.dataset.meter);
+    const from = old?.visible || 'scaleX(0)';
+    if (old?.target === target || (!old && target === from)) continue;
+    bar.animate([{transform: from}, {transform: target}], {duration, easing});
+  }
+}
+
 export async function renderPersonalAnalysis(context) {
   const {request}=context;
-  const {acompanhamento:result}=await request('/me/acompanhamento'+(selection?'?evaluation='+encodeURIComponent(selection):''));
-  latest=result;
+  const chosen = selection;
+  const {acompanhamento:result}=await request('/me/acompanhamento'+(chosen?'?evaluation='+encodeURIComponent(chosen):''));
+  if (context.isView('mine') && selection === chosen) {
+    previousMeters = captureMeters(document.querySelector('.personal-analysis'));
+    latest = result;
+  }
   return personalMarkup(context,result);
 }
 function personalMarkup(context,result){
@@ -29,9 +61,9 @@ function personalMarkup(context,result){
     <div class="section-heading"><div><h1>Acompanhamento</h1><p>Suas avaliações de bem-estar no trabalho.</p></div><span class="analysis-sync" role="status" hidden></span></div>
     ${nextStep}
     <div class="dashboard-toolbar analysis-toolbar"><h2>Sua avaliação</h2>${a ? `<label for="analysis-period">Data da avaliação<select id="analysis-period">${result.avaliacoes.map(row=>`<option value="${row.id}" ${row.id===a.id?'selected':''}>${e(row.data)} · Avaliação ${row.id}${!row.completa?' · Incompleta':''}</option>`).join('')}</select></label>` : '<span>Ainda sem avaliações</span>'}</div>
-    <div class="metric-grid"><section class="metric"><span>Score geral do BAT</span><strong>${number(a?.score_geral)}<small> / 5</small></strong><div class="progress" aria-hidden="true"><span style="transform:scaleX(${(a?.score_geral||0)/5})"></span></div><p>${a?.pronta?'Score registrado pelo Agente 1':'Disponível após a avaliação completa'}</p></section><section class="metric"><span>Itens respondidos</span><strong>${a?.itens_respondidos||0}<small> / 12</small></strong><div class="progress" aria-hidden="true"><span style="transform:scaleX(${progress})"></span></div><p>${a?.completa?'Todos os itens foram respondidos':'Conclua todas as respostas da conversa'}</p></section></div>
+    <div class="metric-grid"><section class="metric"><span>Score geral do BAT</span><strong>${number(a?.score_geral)}<small> / 5</small></strong>${meter('score', (a?.score_geral||0)/5)}<p>${a?.pronta?'Score registrado pelo Agente 1':'Disponível após a avaliação completa'}</p></section><section class="metric"><span>Itens respondidos</span><strong>${a?.itens_respondidos||0}<small> / 12</small></strong>${meter('responses', progress)}<p>${a?.completa?'Todos os itens foram respondidos':'Conclua todas as respostas da conversa'}</p></section></div>
     <div class="analytics-grid"><section class="panel analysis-evolution"><div class="panel-heading"><div><h2>Um olhar ao longo do tempo</h2><p>Evolução das suas avaliações completas até o período selecionado</p></div><span class="legend"><i></i> Seus resultados</span></div>${result.grafico_b64?`<img class="report-chart" src="data:image/png;base64,${result.grafico_b64}" alt="Evolução temporal dos seus scores gerais do BAT">`:`<p role="status">${e(result.erro_grafico||(result.historico.length<2?'São necessárias pelo menos duas avaliações completas com score para mostrar a evolução.':'O gráfico não foi disponibilizado pela API.'))}</p>`}<div class="chart-caption">${result.historico.length} avaliação(ões) completa(s) no histórico. Conversas incompletas não entram na evolução.</div></section>
-    <section class="panel dimensions"><h2>Dimensões da escuta</h2><p>Scores registrados na avaliação selecionada</p>${a?Object.entries(a.pilares).map(([name,p])=>`<div class="dimension"><div><span>${e(name)}</span><strong>${number(p.score)}<small> / 5</small></strong></div><div class="progress" aria-hidden="true"><span style="transform:scaleX(${(p.score||0)/5})"></span></div></div>`).join(''):'<p>As quatro dimensões aparecerão após sua avaliação.</p>'}</section></div>
+    <section class="panel dimensions"><h2>Dimensões da escuta</h2><p>Scores registrados na avaliação selecionada</p>${a?Object.entries(a.pilares).map(([name,p])=>`<div class="dimension"><div><span>${e(name)}</span><strong>${number(p.score)}<small> / 5</small></strong></div>${meter(`dimension:${e(name)}`, (p.score||0)/5)}</div>`).join(''):'<p>As quatro dimensões aparecerão após sua avaliação.</p>'}</section></div>
     <div class="privacy-banner">${ui.icon('shield')}<div><strong>Privacidade dos resultados</strong><p>Este painel mostra somente seus dados. O RH consulta os indicadores coletivos da equipe.</p><p>Seu ID <code class="public-id">${e(session.publicId)}</code></p></div></div>
   </div>`;
 }
@@ -40,6 +72,8 @@ export function mountPersonalAnalysis(context){
   unmountPersonalAnalysis();
   let panel=document.querySelector('.personal-analysis'),stopped=false,timer,busy=false;
   if(!panel||!latest)return;
+  revealMeters(panel, previousMeters);
+  previousMeters=undefined;
   let version=latest.version,chartError=!!latest.erro_grafico,retryAt=Date.now()+30000;
   const status=text=>{const label=panel.querySelector('.analysis-sync');if(label){label.hidden=!text;if(label.textContent!==text)label.textContent=text;}};
   async function update(){
@@ -52,10 +86,12 @@ export function mountPersonalAnalysis(context){
         const chosen=selection;
         const {acompanhamento:next}=await context.request('/me/acompanhamento'+(chosen?'?evaluation='+encodeURIComponent(chosen):''));
         if(stopped||!panel.isConnected||selection!==chosen)return;
-        // Leave an open period selector and keyboard focus undisturbed.
-        if(document.activeElement?.id==='analysis-period')return;
+        // Keep focus on the filter or action being used.
+        if(panel.contains(document.activeElement))return;
+        const meters=captureMeters(panel);
         const template=document.createElement('template');template.innerHTML=personalMarkup(context,next);
         panel.replaceWith(template.content.firstElementChild);panel=document.querySelector('.personal-analysis');
+        revealMeters(panel, meters);
         latest=next;version=next.version;chartError=!!next.erro_grafico;retryAt=Date.now()+30000;
       }
       status('');

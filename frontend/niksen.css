@@ -15,6 +15,8 @@
   --motion-panel: 270ms;
   --motion-exit: 180ms;
   --motion-pulse: 1000ms;
+  --motion-loading-delay: 110ms;
+  --motion-stagger: 40ms;
   --ease-out: cubic-bezier(.22, 1, .36, 1);
   --ease-in-out: cubic-bezier(.4, 0, .2, 1);
   color: var(--ink);
@@ -141,7 +143,8 @@ dialog p { color: var(--muted); line-height: 1.65; }
 .nav-indicator.is-sliding { transition: transform var(--motion-panel) var(--ease-out); }
 .sidebar .nav-short, .topbar-logo { display: none; }
 .nav-item { color: #e1ebe0; border-radius: 8px; min-height: 47px; font-size: 14px; text-align: left; }
-.nav-item svg { flex: none; }
+.nav-item { transition: color var(--motion-press) var(--ease-out), background-color var(--motion-press) var(--ease-out); }
+.nav-item svg { flex: none; transition: transform var(--motion-press) var(--ease-out); }
 .nav-item.active { background: transparent; color: #fffdf1; font-weight: 600; }
 .sidebar-note, .sidebar-note p { color: #c4d2c3; }
 .sidebar-note strong { color: #f1f3e7; }
@@ -191,8 +194,23 @@ dialog p { color: var(--muted); line-height: 1.65; }
 .analytics-grid .legend, .dimension strong, .dimension > div:first-child { color: var(--deep); }
 .privacy-banner { background: var(--sage); border-color: var(--border); color: var(--deep); }
 .privacy-banner p, .privacy-banner strong { color: var(--deep); }
-.report-list-item { min-height: 72px; padding: 16px 21px; }
+.report-list-item {
+  min-height: 72px;
+  padding: 16px 21px;
+  transition: background-color var(--motion-press) var(--ease-out), border-color var(--motion-press) var(--ease-out);
+}
 .report-list-item span { min-width: 0; overflow-wrap: anywhere; }
+.report-list-item > svg {
+  flex: none;
+  box-sizing: content-box;
+  width: 18px;
+  height: 18px;
+  padding: 9px;
+  border-radius: 10px;
+  background: var(--sage);
+  color: var(--deep);
+  transition: transform var(--motion-press) var(--ease-out);
+}
 .report-controls { padding: 18px; background: var(--sage); border-radius: 12px; }
 .report-controls input { width: 100%; }
 .table-scroll-hint { display: none; }
@@ -204,12 +222,38 @@ dialog p { color: var(--muted); line-height: 1.65; }
 .portal-main th { background: var(--sage); color: var(--ink); font-size: 13px; font-weight: 600; }
 .portal-main td { overflow-wrap: anywhere; }
 .portal-main td .text-button { white-space: normal; text-align: left; }
+.users-panel tbody tr { transition: background-color var(--motion-press) var(--ease-out); }
+.users-panel tbody tr:focus-within { background: #f1f5eb; }
 .account-summary { max-width: none; }
 .profile-identity p { margin-bottom: 0; }
 .profile-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 20px; }
 .profile-details > div { border: 0; border-top: 1px solid var(--border); }
 .profile-details > div:last-child { border-top: 1px solid var(--border); }
 .profile-privacy { padding-top: 14px; border-top: 1px solid var(--border); }
+.password-disclosure > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 46px;
+  padding: 10px 14px;
+  list-style: none;
+  border-radius: 9px;
+  background: var(--sage);
+}
+.password-disclosure > summary::-webkit-details-marker { display: none; }
+.password-disclosure > summary::after {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg);
+  transition: transform var(--motion-press) var(--ease-out);
+}
+.password-disclosure[open] > summary::after { transform: rotate(225deg); }
+.password-disclosure[open] > .account-form { animation: page-in var(--motion-reveal) var(--ease-out) backwards; }
 #portal-content[data-view="chat"] {
   --chat-space: calc(100svh - 164px);
 }
@@ -240,7 +284,7 @@ dialog p { color: var(--muted); line-height: 1.65; }
   align-content: start;
   gap: 14px;
   pointer-events: none;
-  animation: skeleton-pulse var(--motion-pulse) var(--ease-in-out) 1;
+  animation: skeleton-pulse var(--motion-pulse) var(--ease-in-out) var(--motion-loading-delay) backwards;
 }
 .view-skeleton > span, .chat-entry-placeholder > span { display: block; background: #e4e9dc; border-radius: 9px; }
 .skeleton-title { width: min(70%, 330px); height: 53px; }
@@ -252,25 +296,77 @@ dialog p { color: var(--muted); line-height: 1.65; }
 .chat-entry-placeholder .skeleton-title { width: 90%; height: 115px; }
 .chat-entry-placeholder .skeleton-action { width: 164px; height: 50px; margin: 12px 0 25px; }
 .view-skeleton.is-leaving { position: absolute; inset: 0; z-index: 1; animation: skeleton-out var(--motion-reveal) var(--ease-out) forwards; }
-.view-reveal { animation: page-in var(--motion-reveal) var(--ease-out) backwards; }
-#portal-notice[data-kind="success"]:not(:empty) { display: flex; align-items: center; gap: 10px; }
+.view-reveal {
+  animation: page-in var(--motion-reveal) var(--ease-out) calc(var(--reveal-step, 0) * var(--motion-stagger)) backwards;
+}
+#portal-notice:is([data-kind="success"], [data-kind="pending"], [data-kind="error"]):not(:empty) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
 .notice-check { display: inline-grid; place-items: center; flex: 0 0 23px; height: 23px; background: #d2e3ca; border-radius: 50%; }
 .notice-check svg { width: 17px; height: 17px; }
 .notice-check path { stroke-dasharray: 1; animation: notice-draw var(--motion-panel) var(--ease-out) both; }
+.notice-error-icon { display: inline-grid; place-items: center; flex: 0 0 23px; height: 23px; background: #f4d8ca; border-radius: 50%; font-weight: 700; }
+.request-spinner,
+.workspace form[aria-busy="true"]:not(#portal-chat) :is(button[type="submit"], button:not([type])):disabled::after,
+#modal form[aria-busy="true"] :is(button[type="submit"], button:not([type])):disabled::after {
+  display: inline-block;
+  flex: none;
+  width: .95em;
+  height: .95em;
+  border: 1.5px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+  animation: request-spin var(--motion-pulse) linear infinite;
+}
+.workspace form[aria-busy="true"]:not(#portal-chat) :is(button[type="submit"], button:not([type])):disabled::after,
+#modal form[aria-busy="true"] :is(button[type="submit"], button:not([type])):disabled::after {
+  content: "";
+  margin-inline-start: .55em;
+  vertical-align: -.13em;
+}
 .primary, .secondary, .text-button, .icon-button { transition: background-color var(--motion-press) var(--ease-out), color var(--motion-press) var(--ease-out), transform var(--motion-press) var(--ease-out); }
 .primary:active:not(:disabled), .secondary:active:not(:disabled) { transform: scale(.98); }
 dialog[open] { transition-duration: var(--motion-panel); }
 dialog.chat-consent::backdrop { transition-duration: var(--motion-exit); }
-.story-intro, .auth-form-wrap { animation: page-in var(--motion-panel) var(--ease-out) backwards; }
-@keyframes skeleton-pulse { 50% { opacity: .56; } }
+/* Closing a native dialog updates focus immediately while the top layer exits. */
+dialog:not(:has(#portal-chat-consent)) {
+  opacity: 0;
+  transform: translateY(7px) scale(.98);
+  transition: opacity var(--motion-exit) var(--ease-out), transform var(--motion-exit) var(--ease-out),
+    display var(--motion-exit) allow-discrete, overlay var(--motion-exit) allow-discrete;
+}
+dialog[open]:not(:has(#portal-chat-consent)) {
+  opacity: 1;
+  transform: none;
+  transition-duration: var(--motion-panel);
+}
+dialog:not(:has(#portal-chat-consent))::backdrop {
+  opacity: 0;
+  transition: opacity var(--motion-exit) var(--ease-out), display var(--motion-exit) allow-discrete,
+    overlay var(--motion-exit) allow-discrete;
+}
+dialog[open]:not(:has(#portal-chat-consent))::backdrop { opacity: 1; }
+@starting-style {
+  dialog[open]:not(:has(#portal-chat-consent)) { opacity: 0; transform: translateY(7px) scale(.98); }
+  dialog[open]:not(:has(#portal-chat-consent))::backdrop { opacity: 0; }
+}
+@keyframes skeleton-pulse { 0% { opacity: 0; } 18%, 100% { opacity: 1; } 55% { opacity: .66; } }
 @keyframes skeleton-out { to { opacity: 0; } }
-@keyframes page-in { from { opacity: 0; translate: 0 5px; } to { opacity: 1; translate: 0; } }
+@keyframes page-in { from { opacity: 0; translate: 0 8px; } to { opacity: 1; translate: 0; } }
 @keyframes notice-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes request-spin { to { transform: rotate(1turn); } }
 
 @media (hover: hover) and (pointer: fine) {
   .nav-item:not(.active):hover { background: #ffffff14; color: white; }
   .next-step .primary:hover, .primary.chat-start-button:hover { background: #f2c6aa; color: #242a20; }
-  .report-list-item:hover { background: #f2f6ed; }
+  .report-list-item:hover { background: #f2f6ed; border-color: #b4c5b1; }
+  .users-panel tbody tr:hover { background: #f1f5eb; }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .nav-item:not(.active):hover svg { transform: translateX(2px); }
+  .report-list-item:hover > svg { transform: translateX(3px); }
 }
 @media (max-width: 1050px) {
   .profile-layout { grid-template-columns: minmax(0, 1fr); }
@@ -334,6 +430,8 @@ dialog.chat-consent::backdrop { transition-duration: var(--motion-exit); }
 @media (prefers-reduced-motion: reduce) {
   :root { --motion-press: 0ms; --motion-reveal: 0ms; --motion-panel: 0ms; --motion-exit: 0ms; }
   .view-skeleton, .view-skeleton.is-leaving, .view-reveal, .notice-check path,
-  .story-intro, .auth-form-wrap { animation: none; }
+  .password-disclosure[open] > .account-form, .request-spinner,
+  .workspace form[aria-busy="true"]:not(#portal-chat) :is(button[type="submit"], button:not([type])):disabled::after,
+  #modal form[aria-busy="true"] :is(button[type="submit"], button:not([type])):disabled::after { animation: none; }
   .primary:active:not(:disabled), .secondary:active:not(:disabled) { transform: none; }
 }
