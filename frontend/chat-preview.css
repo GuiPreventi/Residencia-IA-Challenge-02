@@ -8,24 +8,37 @@
 .chat-preview .chat-disclaimer strong{font-weight:500;color:var(--green)}
 .chat-preview .care-note{font-size:13px;margin-top:34px;text-align:center}
 
-/* The entry is a quiet, single action. The original Niksen monogram is cropped
-   with CSS to remove the white margins of the supplied brand asset. */
-.chat-entry,.chat-starting{min-height:calc(100svh - 150px);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px 0 48px}
-.chat-entry-card{position:relative;isolation:isolate;width:min(100%,380px);padding:52px 38px 34px;display:flex;flex-direction:column;align-items:center;gap:42px;border:1px solid #dce3d2;border-radius:180px 180px 28px 28px;background:#f0f3e8;box-shadow:0 24px 60px #364e3908,0 3px 8px #364e3904;animation:chat-reveal 350ms var(--ease-out) both}
-.chat-entry-card::before{content:'';position:absolute;inset:9px;border:1px solid #ffffffa6;border-radius:inherit;pointer-events:none;z-index:-1}
-.entry-emblem{position:relative;display:grid;place-items:center;width:250px;max-width:100%;height:252px;animation:chat-reveal 350ms var(--ease-out) 60ms both}
+.chat-entry,.chat-starting{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px 0 48px}
+.chat-entry-card {
+  display: grid;
+  gap: 14px;
+  width: min(100%, var(--chat-card-width));
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow: 0 12px 32px #193a300b, 0 2px 6px #193a3008;
+}
+.entry-emblem {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: var(--chat-mark-height);
+  overflow: hidden;
+  isolation: isolate;
+  border-radius: 12px;
+  background: radial-gradient(ellipse at 50% 0%, #2c5544, var(--pine) 76%);
+}
+/* Crop the white margins of the supplied monogram before scaling it. */
 .niksen-symbol{position:relative;display:block;flex-shrink:0;width:80px;height:214px;overflow:hidden;mix-blend-mode:multiply;user-select:none}
 .niksen-symbol img{position:absolute;width:344px;height:auto;max-width:none;left:-134px;top:-115px;pointer-events:none}
-.entry-emblem .niksen-symbol{animation:symbol-breathe 6s var(--ease-in-out) 450ms 2}
-.entry-orbit{position:absolute;width:248px;height:248px;border:1px solid #d9e1cd;border-radius:50%;transform:rotate(-24deg);transition:transform 250ms var(--ease-out);pointer-events:none;z-index:-1}
-.entry-orbit::after{content:'';position:absolute;left:25px;top:43px;width:7px;height:7px;border-radius:50%;background:#a2b38b;border:2px solid #f0f3e8;box-sizing:content-box}
-.entry-orbit.inner{width:212px;height:240px;transform:rotate(24deg);border-color:#e1e7d8}
-.entry-orbit.inner::after{left:auto;top:auto;right:10px;bottom:42px;width:4px;height:4px;background:#b7aa84}
-.chat-start-button{position:relative;isolation:isolate;overflow:hidden;min-height:52px;width:100%;font-size:16px;border-radius:13px;transition:transform 160ms var(--ease-out),background 160ms var(--ease-out);animation:chat-reveal 250ms var(--ease-out) 120ms backwards}
-.chat-start-button::before{content:'';position:absolute;inset:0;background:#ffffff0d;opacity:0;transform:translateX(-100%);transition:transform 250ms var(--ease-out),opacity 250ms var(--ease-out);z-index:-1}
-.chat-start-button:active{transform:scale(.97)}
-.chat-start-button:focus-visible{outline:3px solid #8b9f75;outline-offset:5px}
-.chat-entry #chat-error{width:min(100%,460px);margin:24px 0 0}
+.entry-emblem .niksen-symbol {
+  position: absolute;
+  transform: scale(.54);
+  filter: invert(1);
+  mix-blend-mode: screen;
+}
+.chat-entry #chat-error{width:min(100%,var(--chat-card-width));margin:16px 0 0}
 
 /* A real loading state appears immediately after acceptance, before the model
    returns. It never offers a composer before the agent's opening message. */
@@ -63,28 +76,16 @@ dialog.chat-consent[data-closing]::backdrop{opacity:0}
 @starting-style{dialog.chat-consent[open]::backdrop{opacity:0}}
 
 @keyframes chat-reveal{from{opacity:0;transform:translateY(10px) scale(.97)}to{opacity:1;transform:translateY(0) scale(1)}}
-@keyframes symbol-breathe{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
 @keyframes starting-orbit{to{transform:rotate(360deg)}}
 @keyframes starting-pulse{0%,100%{opacity:.3;transform:translateY(0)}50%{opacity:1;transform:translateY(-2px)}}
 @media(hover:hover) and (pointer:fine){
-  .chat-start-button:hover{transform:translateY(-2px)}
-  .chat-start-button:hover::before{opacity:1;transform:translateX(0)}
-  .chat-start-button:active{transform:scale(.97)}
   .consent-actions .primary:not(:disabled):active{transform:scale(.97)}
 }
-@media(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){
-  .chat-entry-card:has(.chat-start-button:hover) .entry-orbit{transform:rotate(-8deg) scale(1.025)}
-  .chat-entry-card:has(.chat-start-button:hover) .entry-orbit.inner{transform:rotate(8deg) scale(.98)}
-}
-@media(max-width:800px){.chat-entry,.chat-starting{min-height:calc(100svh - 144px)}}
 @media(max-width:540px){
   .chat-preview .chat-center{width:100%;margin-top:32px}
   .chat-preview .chat-heading .pill,.chat-preview .chat-heading .text-button{font-size:11px}
   .chat-preview .care-note{font-size:12px;align-items:flex-start}
-  .chat-entry,.chat-starting{min-height:calc(100svh - 177px);padding:18px 0 28px}
-  .chat-entry-card{width:min(100%,340px);padding:38px 28px 28px;gap:32px}
-  .entry-emblem{height:240px}
-  .entry-orbit{width:230px;height:240px}.entry-orbit.inner{width:200px;height:226px}
+  .chat-entry,.chat-starting{padding:18px 0 28px}
   .chat-starting h1{font-size:26px}.chat-starting p{font-size:13px;max-width:280px}
   dialog.chat-consent{width:calc(100% - 24px);max-height:calc(100dvh - 24px);padding:24px 20px 20px;border-radius:20px}
   dialog.chat-consent h2{font-size:25px}
@@ -102,12 +103,10 @@ dialog.chat-consent[data-closing]::backdrop{opacity:0}
   #portal-chat-consent{padding-top:14px}.consent-actions{margin-top:12px}
 }
 @media(prefers-reduced-motion:reduce){
-  .chat-entry-card,.entry-emblem,.chat-start-button,.chat-starting,.chat-preview .conversation{animation:chat-fade 160ms var(--ease-out) both}
-  .entry-emblem .niksen-symbol,.starting-ring::after,.starting-dots i{animation:none}
-  .entry-orbit{transition:none}
-  .chat-start-button,.chat-start-button::before,.consent-actions .primary{transition:opacity 160ms var(--ease-out),background 160ms var(--ease-out)}
-  .chat-start-button:hover,.chat-start-button:active,.consent-actions .primary:not(:disabled):active{transform:none}
-  .chat-start-button::before{display:none}
+  .chat-starting,.chat-preview .conversation{animation:chat-fade 160ms var(--ease-out) both}
+  .starting-ring::after,.starting-dots i{animation:none}
+  .consent-actions .primary{transition:opacity 160ms var(--ease-out),background 160ms var(--ease-out)}
+  .consent-actions .primary:not(:disabled):active{transform:none}
   dialog.chat-consent[open]{transform:none}
   @keyframes chat-fade{from{opacity:0}to{opacity:1}}
 }

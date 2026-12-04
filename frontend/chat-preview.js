@@ -18,11 +18,14 @@ function idle(form){form?.removeAttribute('aria-busy');for(const field of form?.
 function symbol(){
   return '<span class="niksen-symbol" role="img" aria-label="Símbolo da Niksen"><img src="assets/symbol.png" alt="" width="683" height="930" draggable="false"></span>';
 }
-function landing(){
-  return `<section class="chat-entry" aria-labelledby="chat-preview-title"><h1 id="chat-preview-title" class="sr-only">Iniciar uma conversa com a Niksen</h1>
-    <div class="chat-entry-card"><div class="entry-emblem"><span class="entry-orbit" aria-hidden="true"></span><span class="entry-orbit inner" aria-hidden="true"></span>${symbol()}</div>
-      <button type="button" class="primary chat-start-button" data-portal="chat-start" aria-haspopup="dialog"><span>Iniciar</span></button>
-    </div><p id="chat-error" class="portal-error" role="alert" hidden></p>
+function landing({ ui }) {
+  return `<section class="chat-entry" aria-labelledby="chat-preview-title">
+    <h1 id="chat-preview-title" class="sr-only">Iniciar uma conversa com a Niksen</h1>
+    <div class="chat-entry-card">
+      <div class="entry-emblem">${symbol()}</div>
+      <button type="button" class="primary chat-start-button" data-portal="chat-start" aria-haspopup="dialog">${ui.icon('chat')} Iniciar</button>
+    </div>
+    <p id="chat-error" class="portal-error" role="alert" hidden></p>
   </section>`;
 }
 function preparing(poll=false){
@@ -85,7 +88,7 @@ export async function renderChatPreview(context){
   const {conversation:c}=await request('/me/chat');
   const active=c?.state==='active',messages=c?.messages||[],waiting=!!c?.busy;
   const closed=c&&!active;
-  if(!c||(!active&&c.state!=='incomplete'&&(landingOwner===owner||!messages.length)))return landing();
+  if(!c||(!active&&c.state!=='incomplete'&&(landingOwner===owner||!messages.length)))return landing(context);
   if(active&&!messages.length)return preparing(true);
   return `<section class="chat-preview" data-id="${c.id}" data-turn="${c.turn}" data-state="${c.state}" data-busy="${waiting}" aria-labelledby="chat-preview-title">
     <div class="chat-heading"><span class="pill">${ui.icon('leaf')} Um espaço para você</span><div class="chat-actions">${active?'<button type="button" class="text-button" data-portal="chat-cancel">Encerrar conversa</button>':''}<button type="button" class="text-button" data-portal="chat-reset">${ui.icon('plus')} Nova conversa</button></div></div>
