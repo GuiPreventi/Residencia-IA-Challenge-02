@@ -118,7 +118,15 @@ function positionNavigation(animate = false) {
 window.addEventListener('resize', () => positionNavigation(), { passive: true });
 
 function workspaceLoading(view) {
-  return `<div class="view-skeleton ${view === 'chat' ? 'view-skeleton-chat' : ''}" aria-hidden="true">
+  if (view === 'chat') return `<div class="view-skeleton view-skeleton-chat" aria-hidden="true">
+    <div class="chat-entry-layout">
+      <div class="chat-entry-placeholder">
+        <span class="skeleton-title"></span><span class="skeleton-line"></span><span class="skeleton-action"></span>
+      </div>
+      <div class="chat-entry-art"></div>
+    </div>
+  </div>`;
+  return `<div class="view-skeleton" aria-hidden="true">
     <span class="skeleton-title"></span><span class="skeleton-line"></span>
     <span class="skeleton-feature"></span><span class="skeleton-metrics"></span>
   </div>`;
@@ -173,7 +181,7 @@ export async function render({ focus = false, loading = false } = {}) {
     if (currentView === 'chat') mountChat(context);
     if (previousFocus) document.getElementById(previousFocus)?.focus({ preventScroll: true });
     if (focus && [$('#main'), document.body].includes(document.activeElement)) {
-      const target = content.querySelector('[data-portal=chat-start], h1:not(.sr-only)');
+      const target = content.querySelector('[data-portal=chat-start]') || content.querySelector('h1:not(.sr-only)');
       if (target) {
         if (target.matches('h1')) target.tabIndex = -1;
         target.focus({ preventScroll: true });

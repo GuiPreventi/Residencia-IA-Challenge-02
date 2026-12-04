@@ -20,12 +20,18 @@ function symbol(){
 }
 function landing({ ui }) {
   return `<section class="chat-entry" aria-labelledby="chat-preview-title">
-    <h1 id="chat-preview-title" class="sr-only">Iniciar uma conversa com a Niksen</h1>
-    <div class="chat-entry-card">
-      <div class="entry-emblem">${symbol()}</div>
-      <button type="button" class="primary chat-start-button" data-portal="chat-start" aria-haspopup="dialog">${ui.icon('chat')} Iniciar</button>
+    <div class="chat-entry-layout">
+      <div class="chat-entry-copy">
+        <h1 id="chat-preview-title">Como você tem se sentido no trabalho?</h1>
+        <p class="chat-entry-description">Converse com a Niksen sobre sua rotina. Você pode pular perguntas ou encerrar quando quiser.</p>
+        <button type="button" class="primary chat-start-button" data-portal="chat-start" aria-haspopup="dialog" aria-describedby="chat-entry-next">${ui.icon('chat')} Iniciar conversa</button>
+        <p class="chat-entry-next" id="chat-entry-next">O termo de consentimento vem primeiro.</p>
+        <p id="chat-error" class="portal-error" role="alert" hidden></p>
+      </div>
+      <div class="chat-entry-art" aria-hidden="true">
+        <div class="entry-emblem">${symbol()}</div>
+      </div>
     </div>
-    <p id="chat-error" class="portal-error" role="alert" hidden></p>
   </section>`;
 }
 function preparing(poll=false){

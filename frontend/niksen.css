@@ -212,17 +212,13 @@ dialog p { color: var(--muted); line-height: 1.65; }
 .profile-privacy { padding-top: 14px; border-top: 1px solid var(--border); }
 #portal-content[data-view="chat"] {
   --chat-space: calc(100svh - 164px);
-  --chat-card-width: 21rem;
-  --chat-mark-height: clamp(138px, 24svh, 182px);
-  --chat-button-height: 50px;
 }
-.chat-entry, .chat-starting { min-height: var(--chat-space); }
 .primary.chat-start-button {
-  display: flex;
+  display: inline-flex;
   justify-content: center;
   align-items: center;
   gap: 9px;
-  min-height: var(--chat-button-height);
+  min-height: 50px;
   background: var(--copper);
   color: #2c291e;
   font-size: 15px;
@@ -246,18 +242,15 @@ dialog p { color: var(--muted); line-height: 1.65; }
   pointer-events: none;
   animation: skeleton-pulse var(--motion-pulse) var(--ease-in-out) 1;
 }
-.view-skeleton > span { display: block; background: #e4e9dc; border-radius: 9px; }
+.view-skeleton > span, .chat-entry-placeholder > span { display: block; background: #e4e9dc; border-radius: 9px; }
 .skeleton-title { width: min(70%, 330px); height: 53px; }
 .skeleton-line { width: min(85%, 390px); height: 17px; margin-bottom: 12px; }
 .skeleton-feature { height: 254px; }
 .skeleton-metrics { height: 160px; }
-.view-skeleton-chat { min-height: var(--chat-space); place-content: center stretch; justify-items: center; padding: 24px 0 48px; }
-.view-skeleton-chat > :not(.skeleton-feature) { display: none; }
-.view-skeleton-chat .skeleton-feature {
-  width: min(100%, var(--chat-card-width));
-  height: calc(var(--chat-mark-height) + var(--chat-button-height) + 40px);
-  border-radius: 20px;
-}
+.view-skeleton.view-skeleton-chat { align-content: center; }
+.chat-entry-placeholder { display: grid; gap: 14px; width: 100%; }
+.chat-entry-placeholder .skeleton-title { width: 90%; height: 115px; }
+.chat-entry-placeholder .skeleton-action { width: 164px; height: 50px; margin: 12px 0 25px; }
 .view-skeleton.is-leaving { position: absolute; inset: 0; z-index: 1; animation: skeleton-out var(--motion-reveal) var(--ease-out) forwards; }
 .view-reveal { animation: page-in var(--motion-reveal) var(--ease-out) backwards; }
 #portal-notice[data-kind="success"]:not(:empty) { display: flex; align-items: center; gap: 10px; }
@@ -337,9 +330,6 @@ dialog.chat-consent::backdrop { transition-duration: var(--motion-exit); }
   .users-panel table { min-width: 570px; }
   .users-panel .table-scroll { scroll-padding-inline: 8px; }
   .users-panel .table-scroll-hint { display: block; margin: 8px 0 0; font-size: 13px; }
-}
-@media (max-width: 540px) {
-  .view-skeleton-chat { padding: 18px 0 28px; }
 }
 @media (prefers-reduced-motion: reduce) {
   :root { --motion-press: 0ms; --motion-reveal: 0ms; --motion-panel: 0ms; --motion-exit: 0ms; }

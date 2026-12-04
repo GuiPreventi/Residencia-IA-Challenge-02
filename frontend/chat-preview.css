@@ -8,37 +8,89 @@
 .chat-preview .chat-disclaimer strong{font-weight:500;color:var(--green)}
 .chat-preview .care-note{font-size:13px;margin-top:34px;text-align:center}
 
-.chat-entry,.chat-starting{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px 0 48px}
-.chat-entry-card {
+.chat-entry,.chat-starting,.view-skeleton-chat {
   display: grid;
-  gap: 14px;
-  width: min(100%, var(--chat-card-width));
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: 20px;
-  background: var(--surface);
-  box-shadow: 0 12px 32px #193a300b, 0 2px 6px #193a3008;
+  align-content: center;
+  justify-items: center;
+  min-height: var(--chat-space);
+  padding: 24px 0 48px;
+}
+.chat-entry-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(220px, .88fr);
+  align-items: center;
+  gap: clamp(24px, 5vw, 78px);
+  width: min(100%, 960px);
+}
+.chat-entry-copy h1 {
+  margin: 0 0 22px;
+  font: 400 clamp(38px, 4.5vw, 65px)/1.04 var(--display);
+  letter-spacing: -.047em;
+  text-wrap: balance;
+}
+.chat-entry-description {
+  max-width: 40ch;
+  margin: 0 0 25px;
+  color: var(--muted);
+  font-size: 17px;
+  line-height: 1.65;
+}
+.chat-entry-next {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.chat-entry-copy #chat-error { margin: 16px 0 0; }
+
+/* The two speech forms put the brand mark in the context of a conversation. */
+.chat-entry-art {
+  position: relative;
+  width: 100%;
+  max-width: 400px;
+  aspect-ratio: 1.13;
+  justify-self: center;
+  isolation: isolate;
+}
+.chat-entry-art::before {
+  content: "";
+  position: absolute;
+  inset: 6% 18% 23% 0;
+  border: 1px solid #b7c5a9;
+  border-radius: 49% 44% 49% 10% / 54% 51% 48% 18%;
+  background: var(--sage);
 }
 .entry-emblem {
-  position: relative;
+  position: absolute;
+  inset: 26% 0 5% 21%;
   display: grid;
   place-items: center;
-  height: var(--chat-mark-height);
   overflow: hidden;
   isolation: isolate;
-  border-radius: 12px;
-  background: radial-gradient(ellipse at 50% 0%, #2c5544, var(--pine) 76%);
+  border-radius: 49% 49% 9% 49% / 54% 49% 18% 52%;
+  background: radial-gradient(ellipse at 36% 18%, #2d5947, var(--pine) 74%);
 }
 /* Crop the white margins of the supplied monogram before scaling it. */
 .niksen-symbol{position:relative;display:block;flex-shrink:0;width:80px;height:214px;overflow:hidden;mix-blend-mode:multiply;user-select:none}
 .niksen-symbol img{position:absolute;width:344px;height:auto;max-width:none;left:-134px;top:-115px;pointer-events:none}
 .entry-emblem .niksen-symbol {
   position: absolute;
-  transform: scale(.54);
+  transform: scale(.65);
   filter: invert(1);
   mix-blend-mode: screen;
 }
-.chat-entry #chat-error{width:min(100%,var(--chat-card-width));margin:16px 0 0}
+
+@media (max-width: 900px) {
+  .chat-entry-copy h1 { font-size: clamp(36px, 5.1vw, 46px); }
+  .entry-emblem .niksen-symbol { transform: scale(.5); }
+}
+@media (max-width: 700px) {
+  .chat-entry-layout { grid-template-columns: minmax(0, 1fr); max-width: 430px; gap: 24px; }
+  .chat-entry-copy h1 { font-size: clamp(34px, 8.8vw, 45px); margin-bottom: 16px; }
+  .chat-entry-description { font-size: 16px; margin-bottom: 20px; }
+  .chat-entry-art { max-width: 245px; }
+  .entry-emblem .niksen-symbol { transform: scale(.42); }
+}
 
 /* A real loading state appears immediately after acceptance, before the model
    returns. It never offers a composer before the agent's opening message. */
@@ -85,7 +137,7 @@ dialog.chat-consent[data-closing]::backdrop{opacity:0}
   .chat-preview .chat-center{width:100%;margin-top:32px}
   .chat-preview .chat-heading .pill,.chat-preview .chat-heading .text-button{font-size:11px}
   .chat-preview .care-note{font-size:12px;align-items:flex-start}
-  .chat-entry,.chat-starting{padding:18px 0 28px}
+  .chat-entry,.chat-starting,.view-skeleton-chat{padding:18px 0 28px}
   .chat-starting h1{font-size:26px}.chat-starting p{font-size:13px;max-width:280px}
   dialog.chat-consent{width:calc(100% - 24px);max-height:calc(100dvh - 24px);padding:24px 20px 20px;border-radius:20px}
   dialog.chat-consent h2{font-size:25px}

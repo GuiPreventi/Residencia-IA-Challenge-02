@@ -56,9 +56,10 @@ try{
   for(const [width,height] of [[320,740],[390,844],[768,1024],[1440,1000]]){
     await call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<540});
     assert.equal(await ev('document.documentElement.scrollWidth<=innerWidth'),true);
-    const bounds=await ev("(()=>{const r=document.querySelector('.chat-entry-card').getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom};})()");
+    const bounds=await ev("(()=>{const r=document.querySelector('.chat-start-button').getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom};})()");
     assert.ok(bounds.left>=0&&bounds.right<=width&&bounds.top>=0&&bounds.bottom<=height-65);
     if(width===390)await screenshot('chat-entry-mobile');
+    if(width===768)await screenshot('chat-entry-tablet');
   }
   assert.equal(opens(),0);assert.equal(messages(),0);
   await openTerm();
@@ -101,7 +102,7 @@ try{
   await ev("document.querySelector('.close').click()");await until("!document.querySelector('#modal').open");
   await call('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
   await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
-  assert.equal(await ev("getComputedStyle(document.querySelector('.entry-emblem .niksen-symbol')).animationName"),'none');
+  assert.equal(await ev("getComputedStyle(document.querySelector('.chat-entry')).animationName"),'none');
   await openTerm();await ev("document.querySelector('.close').click()");await until("!document.querySelector('#modal').open");
   await call('Emulation.setEmulatedMedia',{features:[]});
   console.log('PASS landing, responsive layouts, complete consent, both required confirmations, decline, Escape, focus restoration and reduced motion; zero model starts.');
