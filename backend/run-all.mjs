@@ -115,19 +115,24 @@ export async function runAll(args = process.argv.slice(2)) {
     const cache = path.join(runtimeDir, 'matplotlib');
     fs.mkdirSync(cache, { recursive: true });
     const graphPort = new URL(graphUrl).port || '8000';
+    const wantOllama = (process.env.LLM_BACKEND || 'openai').trim().toLowerCase() === 'ollama';
     const [, modelOnline] = await Promise.all([
       ensure('gráficos', graphUrl, '/health', data => data.status === 'ok', () => launch('gráficos', pythonExecutable(), [
         '-m', 'uvicorn', 'api:app', '--app-dir', path.join(projectRoot, 'backend/upstream'), '--host', '127.0.0.1', '--port', graphPort,
       ], { ...process.env, MPLCONFIGDIR: cache })),
-      ensure('Ollama', ollamaUrl, '/api/tags', data => Array.isArray(data.models), () => launch('Ollama', ollamaCommand(), ['serve'])),
+      wantOllama
+        ? ensure('Ollama', ollamaUrl, '/api/tags', data => Array.isArray(data.models), () => launch('Ollama', ollamaCommand(), ['serve']))
+        : Promise.resolve(false),
     ]);
     if (stopping) return;
-    if (modelOnline) {
-      const model = process.env.OLLAMA_MODEL || 'hf.co/bartowski/Qwen_Qwen3-8B-GGUF:Q3_K_M';
-      const installed = await probe(ollamaUrl, '/api/tags', data => data.models?.some(item => item.name === model || item.model === model));
-      if (!installed) console.warn(`[IA] O modelo ainda precisa ser preparado uma vez: ollama pull ${model}`);
-    } else {
-      console.warn('[Agente 2] Ollama indisponível para análises textuais. O servidor do Agente 1 é configurado separadamente.');
+    if (wantOllama) {
+      if (modelOnline) {
+        const model = process.env.OLLAMA_MODEL || 'hf.co/bartowski/Qwen_Qwen3-8B-GGUF:Q3_K_M';
+        const installed = await probe(ollamaUrl, '/api/tags', data => data.models?.some(item => item.name === model || item.model === model));
+        if (!installed) console.warn(`[IA] O modelo ainda precisa ser preparado uma vez: ollama pull ${model}`);
+      } else {
+        console.warn('[Agente 2] Ollama indisponível para análises textuais. O servidor do Agente 1 é configurado separadamente.');
+      }
     }
     const rag = path.resolve(projectRoot, process.env.AGENT_WORKDIR || 'backend/upstream', 'BancoDados', 'chroma.sqlite3');
     if (!fs.existsSync(rag)) console.warn('[RAG] Base ainda não indexada. Execute npm.cmd run index-rag após resolver as dependências locais.');

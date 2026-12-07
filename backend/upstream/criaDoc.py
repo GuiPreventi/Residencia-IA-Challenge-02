@@ -1,14 +1,16 @@
 import argparse
 import json
 import os
+import re
+import time
+import urllib.error
+import urllib.request
+from datetime import date
 from cliente_graficos import gerar_grafico_evolucao
-import ollama
 from jinja2 import Template
 from pydantic import BaseModel
 from ambiente_pdf import configurar_bibliotecas_pdf
 from database import buscar_dados_equipe_para_relatorio, init_db, listar_equipes
-from datetime import date
-import re
 
 
 # =====================================================================
@@ -87,7 +89,86 @@ def buscar_contexto_completo_rag(
 
 
 
-MODELO_LLM = os.environ.get("OLLAMA_MODEL", "hf.co/bartowski/Qwen_Qwen3-8B-GGUF:Q3_K_M")
+LLM_BACKEND_PADRAO = "openai"
+OPENAI_BASE_URL_PADRAO = "http://127.0.0.1:8080/v1"
+MODELO_LLM = os.environ.get("LOCAL_MODEL", "bonsai")
+MODELO_OLLAMA_PADRAO = "hf.co/bartowski/Qwen_Qwen3-8B-GGUF:Q3_K_M"
+
+TOOLS_AGENTE_2 = [
+    {
+        "type": "function",
+        "function": {
+            "name": "solicitar_grafico_evolucao_api",
+            "description": (
+                "Chama a API externa para gerar o gráfico de evolução temporal do score geral (BAT). "
+                "Use esta ferramenta quando houver histórico com 2 ou mais medições para enriquecer o relatório."
+            ),
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    }
+]
+
+
+def _resolver_backend_e_modelo() -> tuple[str, str]:
+    backend = os.environ.get("LLM_BACKEND", LLM_BACKEND_PADRAO).strip().lower()
+    padrao = MODELO_OLLAMA_PADRAO if backend == "ollama" else MODELO_LLM
+    modelo = os.environ.get("LOCAL_MODEL", padrao)
+    return backend, modelo
+
+
+def _normalizar_openai_url(url: str | None) -> str:
+    url = (url or OPENAI_BASE_URL_PADRAO).strip().rstrip("/")
+    return url if url.endswith("/v1") else f"{url}/v1"
+
+
+def _limpar_think(texto: str) -> str:
+    if not texto:
+        return ""
+    texto = re.sub(r"<think>.*?</think>", "", texto, flags=re.DOTALL)
+    if "</think>" in texto:
+        texto = texto.rsplit("</think>", 1)[-1]
+    return texto.lstrip()
+
+
+def _limpar_cercas_json(texto: str) -> str:
+    texto = _limpar_think(texto).strip()
+    if texto.startswith("```"):
+        texto = re.sub(r"^```(?:json)?\s*", "", texto)
+        texto = re.sub(r"\s*```$", "", texto)
+    return texto.strip()
+
+
+def _post_openai(base_url: str, caminho: str, corpo: dict, tentativas: int = 3) -> dict:
+    payload = json.dumps(corpo).encode("utf-8")
+    ultimo_erro: Exception | None = None
+    for tentativa in range(1, tentativas + 1):
+        req = urllib.request.Request(
+            base_url + caminho,
+            data=payload,
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=600) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as erro:
+            try:
+                detalhe = erro.read().decode("utf-8")
+            except Exception:
+                detalhe = erro.reason
+            ultimo_erro = RuntimeError(f"Servidor OpenAI-compatible respondeu {erro.code}: {detalhe}")
+            if erro.code >= 500 and tentativa < tentativas:
+                print(f"   [Aviso] Erro HTTP {erro.code}, tentando novamente ({tentativa}/{tentativas})...")
+                time.sleep(5)
+                continue
+            raise ultimo_erro from erro
+        except (urllib.error.URLError, OSError) as erro:
+            ultimo_erro = RuntimeError(f"Não consegui falar com {base_url}: {erro}")
+            if tentativa < tentativas:
+                print(f"   [Aviso] Falha de conexão ({erro}), tentando novamente ({tentativa}/{tentativas})...")
+                time.sleep(5)
+                continue
+            raise ultimo_erro from erro
+    raise ultimo_erro or RuntimeError("Falha desconhecida ao chamar servidor OpenAI-compatible.")
 
 
 def executar_agente_2(
@@ -153,39 +234,100 @@ def executar_agente_2(
     """
 
     messages = [{"role": "user", "content": prompt}]
+    backend, modelo = _resolver_backend_e_modelo()
+    base_url = _normalizar_openai_url(os.environ.get("OPENAI_BASE_URL") or OPENAI_BASE_URL_PADRAO)
 
     # -----------------------------------------------------------------
     # ETAPA 1: O Agente decide se precisa chamar a Tool da API
     # -----------------------------------------------------------------
     print("   [Agente 2] Avaliando necessidade de chamar ferramentas (Tools)...")
-    resp_tool = ollama.chat(
-        model=MODELO_LLM,
-        messages=messages,
-        tools=[solicitar_grafico_evolucao_api],
-        think=False,
-        keep_alive="5m",
-        options={
-            "temperature": 0.1,
-            "num_ctx": 8192,
-        },
-    )
+    if backend == "ollama":
+        import ollama
 
-    messages.append(resp_tool.message)
+        resp_tool = ollama.chat(
+            model=modelo,
+            messages=messages,
+            tools=[solicitar_grafico_evolucao_api],
+            think=False,
+            keep_alive="5m",
+            options={
+                "temperature": 0.1,
+                "num_ctx": 8192,
+            },
+        )
 
-    if resp_tool.message.tool_calls:
-        for tool_call in resp_tool.message.tool_calls:
-            nome_tool = tool_call.function.name
-            print(f"   [Agente 2] Decidiu chamar a tool: {nome_tool}")
-            if nome_tool == "solicitar_grafico_evolucao_api":
-                resultado_tool = solicitar_grafico_evolucao_api()
-                print(f"   [Tool -> Agente 2] {resultado_tool}")
-                messages.append({
-                    "role": "tool",
-                    "tool_name": nome_tool,
-                    "content": resultado_tool,
-                })
+        messages.append(resp_tool.message)
+
+        if resp_tool.message.tool_calls:
+            for tool_call in resp_tool.message.tool_calls:
+                nome_tool = tool_call.function.name
+                print(f"   [Agente 2] Decidiu chamar a tool: {nome_tool}")
+                if nome_tool == "solicitar_grafico_evolucao_api":
+                    resultado_tool = solicitar_grafico_evolucao_api()
+                    print(f"   [Tool -> Agente 2] {resultado_tool}")
+                    messages.append({
+                        "role": "tool",
+                        "tool_name": nome_tool,
+                        "content": resultado_tool,
+                    })
+        else:
+            print("   [Agente 2] Optou por não chamar nenhuma ferramenta.")
     else:
-        print("   [Agente 2] Optou por não chamar nenhuma ferramenta.")
+        resp_tool = _post_openai(
+            base_url,
+            "/chat/completions",
+            {
+                "model": modelo,
+                "messages": messages,
+                "tools": TOOLS_AGENTE_2,
+                "temperature": 0.1,
+                "max_tokens": 512,
+                "chat_template_kwargs": {"enable_thinking": False},
+            },
+        )
+        msg = ((resp_tool.get("choices") or [{}])[0]).get("message") or {}
+        texto_tool = _limpar_think(msg.get("content") or "").strip()
+        tool_calls = msg.get("tool_calls") or []
+
+        if tool_calls:
+            tool_calls_norm = []
+            for idx, tc in enumerate(tool_calls, start=1):
+                func = tc.get("function") or {}
+                args_raw = func.get("arguments")
+                if isinstance(args_raw, dict):
+                    args_str = json.dumps(args_raw, ensure_ascii=False)
+                else:
+                    args_str = str(args_raw or "{}")
+                tool_calls_norm.append({
+                    "id": tc.get("id") or f"call_{idx}",
+                    "type": "function",
+                    "function": {"name": func.get("name", ""), "arguments": args_str},
+                })
+            messages.append({
+                "role": "assistant",
+                "content": texto_tool,
+                "tool_calls": tool_calls_norm,
+            })
+            for tc in tool_calls_norm:
+                nome_tool = tc["function"]["name"]
+                print(f"   [Agente 2] Decidiu chamar a tool: {nome_tool}")
+                if nome_tool == "solicitar_grafico_evolucao_api":
+                    resultado_tool = solicitar_grafico_evolucao_api()
+                    print(f"   [Tool -> Agente 2] {resultado_tool}")
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": tc["id"],
+                        "content": resultado_tool,
+                    })
+        elif "solicitar_grafico_evolucao_api" in texto_tool:
+            print("   [Agente 2] Solicitou a tool via texto: solicitar_grafico_evolucao_api")
+            resultado_tool = solicitar_grafico_evolucao_api()
+            print(f"   [Tool -> Agente 2] {resultado_tool}")
+            messages.append({"role": "assistant", "content": texto_tool})
+            messages.append({"role": "user", "content": f"Resultado da ferramenta solicitar_grafico_evolucao_api: {resultado_tool}"})
+        else:
+            print("   [Agente 2] Optou por não chamar nenhuma ferramenta.")
+            messages.append({"role": "assistant", "content": texto_tool or "Sem ferramentas necessárias."})
 
     # -----------------------------------------------------------------
     # ETAPA 2: Geração da análise final em JSON estruturado (Pydantic)
@@ -197,21 +339,49 @@ def executar_agente_2(
 
     ultimo_erro = None
     for tentativa in range(1, max_tentativas + 1):
-        response = ollama.chat(
-            model=MODELO_LLM,
-            messages=messages,
-            format=schema.model_json_schema(),
-            think=False,
-            keep_alive="5m",
-            options={
-                "temperature": 0.2,
-                "num_ctx": 8192,
-                "num_predict": 1536,
-                "repeat_penalty": 1.15,
-            },
-        )
+        if backend == "ollama":
+            import ollama
+
+            response = ollama.chat(
+                model=modelo,
+                messages=messages,
+                format=schema.model_json_schema(),
+                think=False,
+                keep_alive="5m",
+                options={
+                    "temperature": 0.2,
+                    "num_ctx": 8192,
+                    "num_predict": 1536,
+                    "repeat_penalty": 1.15,
+                },
+            )
+            conteudo = _limpar_cercas_json(response.message.content or "")
+        else:
+            resp_json = _post_openai(
+                base_url,
+                "/chat/completions",
+                {
+                    "model": modelo,
+                    "messages": messages,
+                    "temperature": 0.2,
+                    "max_tokens": 1536,
+                    "repeat_penalty": 1.15,
+                    "response_format": {
+                        "type": "json_schema",
+                        "json_schema": {
+                            "name": schema.__name__,
+                            "strict": True,
+                            "schema": schema.model_json_schema(),
+                        },
+                    },
+                    "chat_template_kwargs": {"enable_thinking": False},
+                },
+            )
+            msg_json = ((resp_json.get("choices") or [{}])[0]).get("message") or {}
+            conteudo = _limpar_cercas_json(msg_json.get("content") or "")
+
         try:
-            analise = schema.model_validate_json(response.message.content)
+            analise = schema.model_validate_json(conteudo)
             return analise, grafico_capturado
         except Exception as e:
             ultimo_erro = e

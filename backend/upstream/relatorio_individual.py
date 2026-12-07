@@ -25,13 +25,14 @@ deve ser usada para diagnóstico. Este documento não substitui avaliação prof
 <strong>Equipe informada:</strong> {{ dados.equipe or 'Não informada' }}<br>
 <strong>Período:</strong> {{ dados.periodo }}</p>
 <h2>Dados salvos pelo agente 1</h2>
-<p><strong>Score:</strong> {{ '%.2f'|format(dados.score_geral) if dados.score_geral is not none else 'Indisponível' }}<br>
+<p><strong>Score:</strong> {{ '%.2f'|format(dados.score_geral) if dados.score_geral is not none else 'Indisponível' }}{% if dados.score_geral is not none and dados.margem_erro is not none %} &plusmn; {{ '%.2f'|format(dados.margem_erro) }}{% endif %}<br>
 <strong>Itens sem resposta:</strong> {{ dados.itens_faltantes }} de 12.</p>
 {% if dados.itens_faltantes %}<p class="aviso">Resultado parcial: não representa o BAT-12 completo.</p>{% endif %}
-<p class="muted">Margens de erro não calculadas pelo projeto. Não foram estimadas neste relatório.</p>
-<table><tr><th>Pilar</th><th>Score registrado</th></tr>
+<p class="muted">Margem de erro: Erro Padrão de Medida (SEM) calculado para n=1 a partir da dispersão dos itens respondidos.</p>
+<table><tr><th>Pilar</th><th>Score registrado</th><th>Margem de erro (SEM, n=1)</th></tr>
 {% for nome, pilar in dados.pilares.items() %}<tr><td>{{ nome }}</td>
-<td>{{ '%.2f'|format(pilar.score) if pilar.score is not none else 'Indisponível' }}</td></tr>{% endfor %}</table>
+<td>{{ '%.2f'|format(pilar.score) if pilar.score is not none else 'Indisponível' }}</td>
+<td>{{ '± %.2f'|format(pilar.margem_erro) if pilar.margem_erro is not none else 'Indisponível' }}</td></tr>{% endfor %}</table>
 <h2>Histórico individual</h2>
 {% if grafico_b64 %}<img src="data:image/png;base64,{{ grafico_b64 }}" alt="Evolução individual">
 {% elif medicoes_validas < 2 %}<p>Histórico insuficiente para gráfico: são necessárias duas medições com score.</p>
