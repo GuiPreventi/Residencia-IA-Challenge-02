@@ -144,9 +144,11 @@ function composer(waiting, ui) {
     <p id="chat-wait" class="chat-wait-status" role="status" ${waiting ? '' : 'hidden'}>${waitDots()} A Niksen está preparando a próxima mensagem</p>
     <form id="portal-chat" class="composer" aria-describedby="chat-note" ${waiting ? 'aria-busy="true"' : ''}>
       <label class="sr-only" for="chat-preview-message">Sua mensagem</label>
-      <textarea id="chat-preview-message" name="message" rows="2" maxlength="800" required placeholder="Escreva no seu tempo…" ${waiting ? 'disabled' : ''}></textarea>
-      <div class="composer-bottom"><span>${ui.icon('chat')} Uma conversa, sem pressa</span>
-      <button class="send" type="submit" aria-label="Enviar mensagem" ${waiting ? 'disabled' : ''}>${ui.icon('send')}</button></div>
+      <div class="composer-row">
+        <textarea id="chat-preview-message" name="message" rows="1" maxlength="800" required placeholder="Escreva sua resposta…" ${waiting ? 'disabled' : ''}></textarea>
+        <button class="send" type="submit" aria-label="Enviar mensagem" ${waiting ? 'disabled' : ''}>${ui.icon('send')}</button>
+      </div>
+      <div class="composer-bottom"><span class="composer-hint">Enter para enviar · Shift+Enter para nova linha</span></div>
     </form>
   </div>`;
 }
@@ -160,11 +162,11 @@ export async function renderChatPreview(context){
   if(!c||(!active&&c.state!=='incomplete'&&(landingOwner===owner||!messages.length)))return landing(context);
   if(active&&!messages.length)return preparing(true);
   return `<section class="chat-preview" data-id="${c.id}" data-turn="${c.turn}" data-state="${c.state}" data-busy="${waiting}" aria-labelledby="chat-preview-title">
-    <div class="chat-heading"><span class="pill">${ui.icon('leaf')} Um espaço para você</span><div class="chat-actions">${active?'<button type="button" class="text-button" data-portal="chat-cancel">Encerrar conversa</button>':''}<button type="button" class="text-button" data-portal="chat-reset">${ui.icon('plus')} Nova conversa</button></div></div>
-    <div class="chat-center"><h1 id="chat-preview-title" class="sr-only">Conversa com a Niksen</h1><section class="conversation" aria-label="Sua conversa"><div class="conversation-caption">Uma conversa no seu tempo</div><div id="messages" role="log" aria-live="polite">${conversationMessages(messages, ui)}</div></section>
+    <div class="chat-heading"><div class="chat-actions">${active?'<button type="button" class="text-button" data-portal="chat-cancel">Encerrar conversa</button>':''}<button type="button" class="text-button" data-portal="chat-reset">${ui.icon('plus')} Nova conversa</button></div></div>
+    <div class="chat-center"><h1 id="chat-preview-title" class="sr-only">Conversa com a Niksen</h1><section class="conversation" aria-label="Sua conversa"><div id="messages" role="log" aria-live="polite">${conversationMessages(messages, ui)}</div></section>
     <p id="chat-error" role="alert" class="portal-error" hidden></p>
     ${closed ? conversationEnd(c, ui) : composer(waiting, ui)}
-    <p id="chat-note" class="chat-disclaimer">A Niksen não faz diagnósticos e não substitui acompanhamento profissional. Você pode pular perguntas ou encerrar quando quiser.</p></div><div class="care-note">${ui.icon('leaf')} Você não precisa dar conta de tudo para merecer cuidado.</div>
+    <p id="chat-note" class="chat-disclaimer">A Niksen não faz diagnósticos e não substitui acompanhamento profissional. Você pode pular perguntas ou encerrar quando quiser.</p></div>
   </section>`;
 }
 
@@ -237,3 +239,21 @@ export async function handleChatSubmit(form,values,context){
     }else {showError(context,error);if([503,504].includes(error.status))context.showNotice('A conversa foi encerrada por uma falha no serviço de IA. Abra uma nova conversa para tentar novamente.','error');}
   }finally{idle(form);if(accepting)syncConsent(form);if(waiting?.isConnected)waiting.hidden=true;}
 }
+
+document.addEventListener('keydown', event => {
+  if (event.target?.id !== 'chat-preview-message') return;
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    const form = event.target.form;
+    if (form && !event.target.disabled && event.target.value.trim()) {
+      form.requestSubmit();
+    }
+  }
+});
+
+document.addEventListener('input', event => {
+  if (event.target?.id !== 'chat-preview-message') return;
+  const el = event.target;
+  el.style.height = 'auto';
+  el.style.height = Math.min(el.scrollHeight, 120) + 'px';
+});
