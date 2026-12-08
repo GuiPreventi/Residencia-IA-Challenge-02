@@ -8,3 +8,6 @@ node_modules/
 __pycache__/
 backend/upstream/BancoDados/
 backend/upstream/.runtime/
+
+# Backups locais de alterações
+.backup_*/

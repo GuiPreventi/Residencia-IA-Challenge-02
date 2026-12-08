@@ -48,7 +48,7 @@ npm.cmd run index-rag
 
 Não há cadastro público ou entrada demonstrativa que burle o login. Cadastros administrativos exigem envio SMTP. E-mails são cifrados e senhas usam scrypt. Novos acessos exigem troca de senha no primeiro login, exceto as contas locais de teste.
 
-Nas equipes e nos relatórios, as contas são identificadas por IDs aleatórios persistentes. E-mails e senhas não são devolvidos nos dados de sessão ou na lista de usuários. Cada pessoa pode consultar o próprio e-mail na tela **Perfil**, junto de seu ID, perfil de acesso e equipe, e abrir a opção **Alterar senha**. O RH consulta indicadores agregados e a lista de IDs dos participantes, sem resultados individuais por ID.
+Nas equipes e nos relatórios, as contas são identificadas por IDs aleatórios persistentes. E-mails e senhas não são devolvidos nos dados de sessão ou na lista de usuários. Cada pessoa pode consultar o próprio e-mail na tela **Perfil**, junto de seu ID, perfil de acesso e equipe, e abrir a opção **Alterar senha**. O RH consulta indicadores agregados, a lista de IDs dos participantes e, no bloco de explicabilidade, a pergunta, a resposta, a nota e a justificativa do Agente 1 de cada participante, identificado apenas pelo ID.
 
 ## Painel de análise do usuário
 
@@ -81,7 +81,7 @@ Endpoints, alterações no SQLite, fontes e pré-requisitos: [backend/README.md]
 
 A opção **Conversa** começa em uma tela centralizada com o símbolo da Niksen e o botão **Iniciar**. O botão abre o termo completo, com confirmações separadas de leitura e aceitação. Somente após as duas confirmações o sistema chama o Agente 1, que envia a primeira mensagem. A tela inicial não tem campo de mensagem nem sugestões. Fechar ou recusar o termo não inicia a coleta; uma nova conversa exige um novo aceite.
 
-O chat usa o coletor BAT-12 da branch `feat/bonsai-e-relatorio-individual`, com envio de mensagens, encerramento e retomada de itens pulados. Usuário e equipe vêm da sessão autenticada. Os resultados são salvos no SQLite e aparecem no Acompanhamento. A transcrição fica somente em memória; no banco ficam perguntas BAT canônicas, frequências, notas e scores.
+O chat usa o coletor BAT-12 da branch `feat/bonsai-e-relatorio-individual`, com envio de mensagens, encerramento e retomada de itens pulados. Usuário e equipe vêm da sessão autenticada. Os resultados são salvos no SQLite e aparecem no Acompanhamento. A transcrição completa fica somente em memória; no banco ficam perguntas BAT canônicas, notas e scores e, para a explicabilidade, a pergunta feita pelo Agente 1, a resposta da pessoa e a justificativa de cada item, criptografadas.
 
 O texto do termo web fica em [frontend/chat-consent.js](frontend/chat-consent.js), baseado no termo original do Agente 1 e adaptado ao acesso autenticado, ao histórico datado e aos relatórios individuais existentes. O documento original do coletor permanece em `backend/agent1_source/agente1.py`.
 

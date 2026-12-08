@@ -45,6 +45,20 @@ class AdapterTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             agent.criar_usuario('cannot-create','password')
 
+    def test_snapshot_returns_explainability_for_each_item(self):
+        session=agent.Sessao('',None)
+        session.valores={key:3 for key in agent.CAMPOS}
+        session.perguntas_feitas={key:'Pergunta feita' for key in agent.CAMPOS}
+        session.respostas_usuario={key:'Algumas vezes' for key in agent.CAMPOS}
+        session.justificativas={key:'"Algumas vezes"' for key in agent.CAMPOS}
+        session.concluida=True
+        adapter.conversation=type('Conversa',(),{'sessao':session,'encerrada':False})()
+        result=adapter.snapshot([])
+        self.assertEqual(result['state'],'completed')
+        self.assertEqual(len(result['answers']),12)
+        first=result['answers'][0]
+        self.assertEqual((first['pergunta'],first['resposta'],first['justificativa']),('Pergunta feita','Algumas vezes','"Algumas vezes"'))
+
     def test_risk_clears_collected_scores(self):
         session=agent.Sessao('',None)
         session.valores={'bat_exaustao_mental':3}

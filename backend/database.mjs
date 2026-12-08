@@ -20,6 +20,8 @@ export function openDatabase(filename = dbPath) {
   add('Equipe', 'Ativa', 'INTEGER NOT NULL DEFAULT 1');
   add('Avaliacao', 'ItensFaltantes', 'INTEGER NOT NULL DEFAULT 0');
   add('Avaliacao', 'IdEquipeColeta', 'INTEGER REFERENCES Equipe(IdEquipe) ON DELETE SET NULL');
+  // Explicabilidade do Agente 1: pergunta real feita na conversa (criptografada).
+  add('Respostas', 'PerguntaAgente', 'TEXT');
   db.exec(`
     CREATE TABLE IF NOT EXISTS WebMigracao (Nome TEXT PRIMARY KEY, AplicadaEm TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
     CREATE TABLE IF NOT EXISTS SessaoWeb (

@@ -1,7 +1,9 @@
 """JSON-lines web adapter for the unmodified collector from f731cd2.
 
 The original conversation engine owns questioning/scoring. Node owns authentication
-and all writes. Conversation text lives only in this process's memory.
+and all writes. The full transcript lives only in this process's memory; for
+explainability, each validated item also returns the question, the person's answer
+and the justification, which the backend stores encrypted.
 """
 import contextlib
 import importlib.util
@@ -63,8 +65,13 @@ def snapshot(replies):
         state = 'cancelled' if not session.falas_pessoa else 'error'
     else:
         state = 'active'
-    answers = [{'key':key,'nota':note} for key,note in session.valores.items()]
-    # Return only validated scores; no original answers or quotations cross IPC.
+    # Explicabilidade: além da nota validada, devolve a pergunta feita pelo Agente 1, a resposta
+    # da pessoa naquele turno e a justificativa da nota. O backend grava esses textos criptografados.
+    answers = [{'key':key,'nota':note,
+                'pergunta':str(session.perguntas_feitas.get(key) or '')[:2000],
+                'resposta':str(session.respostas_usuario.get(key) or '')[:2000],
+                'justificativa':str(session.justificativas.get(key) or '')[:2000]}
+               for key,note in session.valores.items()]
     return {'state':state,'messages':replies,'answered':len(answers),
             'answers':answers if state in ('completed','incomplete') else [],
             'errors':{agent.PILAR_DO_BANCO.get(d):agent.calcular_margem_erro([n for k,n in session.valores.items() if agent.CAMPOS[k]['dimensao']==d]) for d,_ in agent.TEMAS},

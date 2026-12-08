@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import {createApi} from '../api.mjs';
 import {createReports} from '../reports.mjs';
 import {openDatabase} from '../database.mjs';
-import {encrypt,hashPassword,loginIndex} from '../security.mjs';
+import {encrypt,decrypt,hashPassword,loginIndex} from '../security.mjs';
 const db=openDatabase(':memory:'),sessions={};
 const keys=Object.keys(JSON.parse(fs.readFileSync(new URL('../agent1-items.json',import.meta.url),'utf8')));
 let server,base,api,calls=[],next=null,conversation;
@@ -37,15 +37,16 @@ test('Outra conta não lê nem altera a conversa; campos e versões inválidos n
   assert.equal((await call(`/me/chat/${conversation.id}/messages`,{message:'x'.repeat(801),turn:conversation.turn})).status,400);
   assert.equal((await call(`/me/chat/${conversation.id}/messages`,{message:'text',turn:99})).status,409);assert.equal(calls.length,count);
 });
-test('Reenvio não duplica o turno; 12 itens geram avaliação do titular sem guardar transcrição',async()=>{
+test('Reenvio não duplica o turno; 12 itens geram avaliação do titular e a explicabilidade fica criptografada',async()=>{
   const body={message:'PRIVATE ORIGINAL CHAT TEXT person@fixture.test',turn:conversation.turn};
   const first=await call(`/me/chat/${conversation.id}/messages`,body);assert.equal(first.status,200);const count=calls.length;
   assert.equal((await call(`/me/chat/${conversation.id}/messages`,body)).status,200);assert.equal(calls.length,count);
-  next=result('completed',12);
+  next={...result('completed',12),answers:keys.map(key=>({key,nota:3,pergunta:'Pergunta feita ao vivo',resposta:'PRIVATE ORIGINAL resposta do item',justificativa:'"resposta do item" (frequência algumas vezes)'}))};
   const final=await call(`/me/chat/${conversation.id}/messages`,{message:'Fixture final answer',turn:first.data.conversation.turn});assert.equal(final.status,200);
   const a=db.prepare('SELECT * FROM Avaliacao WHERE IdAvaliacao=?').get(final.data.conversation.evaluationId);
   assert.equal(a.IdUsuario,1);assert.equal(a.IdEquipeColeta,1);assert.equal(a.ScoreGeral,3);assert.equal(a.ItensFaltantes,0);assert.match(a.Data,/^\d{4}-\d{2}-\d{2}$/);
   const stored=db.prepare('SELECT * FROM Respostas WHERE IdAvaliacao=?').all(a.IdAvaliacao);assert.equal(stored.length,12);assert.ok(!JSON.stringify(stored).includes('PRIVATE ORIGINAL'));
+  assert.equal(decrypt(stored[0].Resposta),'PRIVATE ORIGINAL resposta do item');assert.equal(decrypt(stored[0].PerguntaAgente),'Pergunta feita ao vivo');assert.match(decrypt(stored[0].JustificativaAgente),/resposta do item/);
   assert.equal((await call('/me/acompanhamento')).data.acompanhamento.avaliacao.pronta,true);
 });
 test('Itens pulados não ganham score final; retomar conclui a mesma avaliação',async()=>{

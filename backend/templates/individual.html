@@ -36,8 +36,8 @@ deve ser usada para diagnóstico. Este documento não substitui avaliação prof
 <h2>Referências consultadas</h2>
 {% if fontes %}<ul>{% for fonte in fontes %}<li>{{ fonte }}</li>{% endfor %}</ul>
 {% else %}<p>Nenhuma fonte real recuperada nesta execução.</p>{% endif %}
-<h2>Itens registrados</h2><table><tr><th>Item BAT</th><th>Nota</th></tr>
-{% for resposta in dados.respostas %}<tr><td>{{ resposta.pergunta }}</td><td>{{ resposta.nota }}</td></tr>{% endfor %}</table>
-<p class="muted">O texto livre da conversa não é persistido nem incluído no PDF.</p>
+<h2>Itens registrados</h2><table><tr><th>Item BAT</th><th>Sua resposta</th><th>Nota</th><th>Justificativa do Agente 1</th></tr>
+{% for resposta in dados.respostas %}<tr><td>{{ resposta.pergunta }}</td><td>{{ resposta.resposta or 'Não registrada' }}</td><td>{{ resposta.nota }}</td><td>{{ resposta.justificativa or 'Não registrada' }}</td></tr>{% endfor %}</table>
+<p class="muted">A transcrição completa da conversa não é gravada; ficam registradas a resposta e a justificativa de cada item.</p>
 </html>
 

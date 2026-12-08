@@ -95,6 +95,19 @@
                 </ul>
             {% endif %}
 
+            {% if analise.recomendacoes %}
+                <p><strong>Recomendações (Playbook de Intervenções):</strong></p>
+                <ul>
+                    {% for item in analise.recomendacoes %}
+                    <li>{{ item }}</li>
+                    {% endfor %}
+                </ul>
+            {% endif %}
+
+            {% if analise.diretrizes_nr01 %}
+                <p><strong>Diretrizes da NR-01:</strong> {{ analise.diretrizes_nr01 }}</p>
+            {% endif %}
+
             {% if analise.conclusao_grupo %}
                 <p><strong>Conclusão sobre o Grupo:</strong> {{ analise.conclusao_grupo }}</p>
             {% endif %}
@@ -117,6 +130,25 @@
         <ul>{% for identificador in grupo.ids_participantes %}<li>{{ identificador }}</li>{% endfor %}</ul>
     {% else %}
         <p class="vazio">Os IDs não foram registrados neste relatório anterior.</p>
+    {% endif %}
+
+    <!-- EXPLICABILIDADE DO AGENTE 1 (por ID, sem e-mail) -->
+    {% if grupo and grupo.explicabilidade %}
+    <div class="page-break"></div>
+    <h2>Explicabilidade (Avaliação do Agente 1)</h2>
+    <p>Perguntas feitas pelo Agente 1, respostas registradas, notas atribuídas e justificativas, por participante.</p>
+    {% for participante in grupo.explicabilidade %}
+        <h3>Participante {{ participante.id }}</h3>
+        {% for qa in participante.interacoes %}
+        <div class="qa-card">
+            <p><strong>{{ qa.pilar }}</strong> · {{ qa.item }}</p>
+            <p><strong>Pergunta (Agente 1):</strong> {{ qa.pergunta or "Não registrada" }}</p>
+            <p><strong>Resposta:</strong> "{{ qa.resposta or "Não registrada" }}"</p>
+            <p><span class="nota-badge">Nota: {{ qa.nota if qa.nota is not none else "N/A" }} / 5</span>
+               &nbsp; <strong>Justificativa:</strong> {{ qa.justificativa or "Não registrada" }}</p>
+        </div>
+        {% endfor %}
+    {% endfor %}
     {% endif %}
 
     <!-- BLOCO 2: FOCO INDIVIDUAL -->

@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import {randomToken,digestToken} from './security.mjs';
+import {randomToken,digestToken,encrypt} from './security.mjs';
 import {transaction} from './database.mjs';
 import {createAgentWorker} from './agent1-worker.mjs';
 
@@ -29,7 +29,7 @@ export function createChat({db,fail,json,workerFactory=createAgentWorker}){
   function save(row,answers){
     if(!Array.isArray(answers)||answers.length>12)fail(503,'O Agente 1 retornou dados inválidos.');
     const seen=new Set();
-    for(const answer of answers){if(!answer||typeof answer.key!=='string'||!Object.hasOwn(items,answer.key)||seen.has(answer.key)||!Number.isInteger(answer.nota)||answer.nota<1||answer.nota>5)fail(503,'O Agente 1 retornou dados inválidos.');seen.add(answer.key);}
+    for(const answer of answers){if(!answer||typeof answer.key!=='string'||!Object.hasOwn(items,answer.key)||seen.has(answer.key)||!Number.isInteger(answer.nota)||answer.nota<1||answer.nota>5||['pergunta','resposta','justificativa'].some(field=>answer[field]!==undefined&&(typeof answer[field]!=='string'||answer[field].length>2000)))fail(503,'O Agente 1 retornou dados inválidos.');seen.add(answer.key);}
     const missing=12-answers.length,pillars={};
     for(const answer of answers)(pillars[items[answer.key].pilar]??=[]).push(answer.nota);
     const scores=Object.fromEntries(Object.entries(pillars).map(([name,notes])=>[name,mean(notes)]));
@@ -38,7 +38,9 @@ export function createChat({db,fail,json,workerFactory=createAgentWorker}){
     if(!evaluation)evaluation=Number(db.prepare('INSERT INTO Avaliacao(IdUsuario,IdEquipeColeta,Data,ItensFaltantes) VALUES (?,?,?,?)').run(row.IdUsuario,row.IdEquipe,today(),missing).lastInsertRowid);
     db.prepare('UPDATE Avaliacao SET ScoreGeral=?,ScorePilaresJSON=?,MargemErroGeral=?,MargemErroPilaresJSON=?,ItensFaltantes=? WHERE IdAvaliacao=? AND IdUsuario=?').run(missing?null:mean(answers.map(a=>a.nota)),missing?null:JSON.stringify(scores),missing?null:sem(answers.map(a=>a.nota)),missing?null:JSON.stringify(errors),missing,evaluation,row.IdUsuario);
     db.prepare('DELETE FROM Respostas WHERE IdAvaliacao=?').run(evaluation);
-    for(const answer of answers){const item=items[answer.key];db.prepare('INSERT INTO Respostas(IdAvaliacao,Pilar,Pergunta,Resposta,Nota,JustificativaAgente) VALUES (?,?,?,?,?,?)').run(evaluation,item.pilar,item.pergunta,frequency[answer.nota],answer.nota,`Frequência validada pelo Agente 1 para o item ${item.codigo}.`);}
+    // Explicabilidade: a resposta da pessoa, a justificativa da nota e a pergunta feita pelo Agente 1 são gravadas criptografadas.
+    const secret=text=>typeof text==='string'&&text.trim()?encrypt(text.trim()):null;
+    for(const answer of answers){const item=items[answer.key];db.prepare('INSERT INTO Respostas(IdAvaliacao,Pilar,Pergunta,Resposta,Nota,JustificativaAgente,PerguntaAgente) VALUES (?,?,?,?,?,?,?)').run(evaluation,item.pilar,item.pergunta,secret(answer.resposta)??frequency[answer.nota],answer.nota,secret(answer.justificativa)??`Frequência validada pelo Agente 1 para o item ${item.codigo}.`,secret(answer.pergunta));}
     return evaluation;
   }
   async function advance(user,id,command,userMessage){
