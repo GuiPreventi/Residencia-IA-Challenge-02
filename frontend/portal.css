@@ -13,3 +13,4 @@
 @media(max-width:540px){.portal-main{padding:22px 19px 35px}.portal-main .section-heading h1{font-size:31px}.portal-main td,.portal-main th{padding:13px 9px}.report-list-item{padding:19px}.portal-main .form-actions{gap:12px}.portal-main input,.portal-main select{font-size:16px}}
 
 .explain-participant{border-bottom:1px solid var(--border);padding:12px 0}.explain-participant summary{cursor:pointer;font-size:15px}.explain-item{border-left:3px solid var(--border);padding:4px 0 4px 14px;margin:14px 0}.explain-item p{margin:4px 0}
+.user-identity{display:flex;flex-direction:column;gap:2px}.user-submeta{color:var(--muted);font-size:12px;line-height:1.4}

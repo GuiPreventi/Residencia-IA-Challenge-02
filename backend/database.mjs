@@ -17,6 +17,7 @@ export function openDatabase(filename = dbPath) {
   add('Usuario', 'Ativo', 'INTEGER NOT NULL DEFAULT 1');
   add('Usuario', 'TrocarSenha', 'INTEGER NOT NULL DEFAULT 1');
   add('Usuario', 'PublicId', 'TEXT');
+  add('Usuario', 'NomeCifrado', 'TEXT');
   add('Equipe', 'Ativa', 'INTEGER NOT NULL DEFAULT 1');
   add('Avaliacao', 'ItensFaltantes', 'INTEGER NOT NULL DEFAULT 0');
   add('Avaliacao', 'IdEquipeColeta', 'INTEGER REFERENCES Equipe(IdEquipe) ON DELETE SET NULL');

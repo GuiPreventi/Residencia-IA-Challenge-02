@@ -22,6 +22,18 @@ async function body(req) {
 }
 export const id = value => { const n = Number(value); if (!Number.isSafeInteger(n) || n < 1) fail(400, 'Identificador inválido.'); return n; };
 const text = (value, max = 120) => { if (typeof value !== 'string' || !value.trim() || value.length > max) fail(400, 'Preencha os campos corretamente.'); return value.trim(); };
+const optionalName = value => {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string') fail(400, 'Nome inválido.');
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (trimmed.length > 120) fail(400, 'Nome muito longo.');
+  return trimmed;
+};
+const decryptOptional = value => {
+  if (typeof value !== 'string' || !value) return null;
+  try { return value.startsWith('enc1:') ? decrypt(value) : value; } catch { return null; }
+};
 const flag = value => { if (![0, 1, false, true].includes(value)) fail(400, 'Permissão inválida.'); return Number(value); };
 export const publicUser = u => ({ id: u.PublicId, publicId: u.PublicId, isRH: u.IsRH === 1, isADM: u.IsADM === 1, teamId: u.IdEquipe, mustChangePassword: u.TrocarSenha === 1 });
 
@@ -111,7 +123,16 @@ export function createApi({ db = openDatabase(), deliver = sendCredentials, deli
           if (method === 'PUT') { const data = await body(req); const nome = text(data.nome); if (db.prepare('SELECT 1 FROM Equipe WHERE NomeEquipe=? AND Ativa=1 AND IdEquipe<>?').get(nome,key)) fail(409,'Já existe uma equipe com esse nome.'); db.prepare('UPDATE Equipe SET NomeEquipe=? WHERE IdEquipe=?').run(nome,key); json(res, 200, { ok: true }); return true; }
           if (method === 'DELETE') { transaction(db, () => { db.prepare('UPDATE Equipe SET Ativa=0 WHERE IdEquipe=?').run(key); db.prepare('UPDATE Usuario SET IdEquipe=NULL WHERE IdEquipe=?').run(key); }); json(res, 200, { ok: true }); return true; }
         }
-        if (p === '/api/admin/users' && method === 'GET') { json(res, 200, { users: db.prepare('SELECT * FROM Usuario ORDER BY IdUsuario DESC').all().map(u => ({ ...publicUser(u), active: !!u.Ativo })) }); return true; }
+        if (p === '/api/admin/users' && method === 'GET') {
+          const users = db.prepare('SELECT * FROM Usuario ORDER BY IdUsuario DESC').all().map(u => {
+            const email = decrypt(u.Login);
+            const nome = decryptOptional(u.NomeCifrado) || email;
+            return { ...publicUser(u), nome, email, active: !!u.Ativo };
+          });
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+          res.end(JSON.stringify({ users }));
+          return true;
+        }
         if (p === '/api/admin/password' && method === 'POST') {
           const data = await body(req); const email = normalizeEmail(data.email);
           if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) fail(400, 'Informe um e-mail válido.');
@@ -126,13 +147,13 @@ export function createApi({ db = openDatabase(), deliver = sendCredentials, deli
         if (p === '/api/admin/users' && method === 'POST') {
           const data = await body(req), draft = drafts.get(data.draft);
           if (!draft || draft.actor !== user.IdUsuario || draft.until < Date.now() || draft.email !== normalizeEmail(data.email)) fail(400, 'Gere uma nova senha para este e-mail.');
-          const [adm,rh] = roles(data); const team = teamExists(data.teamId ?? null);
+          const [adm,rh] = roles(data); const team = teamExists(data.teamId ?? null); const nome = optionalName(data.nome);
           if (db.prepare('SELECT 1 FROM Usuario WHERE LoginHash=?').get(loginIndex(draft.email))) fail(409, 'Este e-mail já está cadastrado.');
           drafts.delete(data.draft);
           const hashed = await hashPassword(draft.password);
           // Reserve the email while SMTP is running; an inactive reservation cannot log in.
           const publicId = randomPublicId();
-          const result = db.prepare('INSERT INTO Usuario(Login,LoginHash,Senha,IsADM,IsRH,IdEquipe,PublicId,Ativo,TrocarSenha) VALUES (?,?,?,?,?,?,?,0,1)').run(encrypt(draft.email),loginIndex(draft.email),hashed,adm,rh,team,publicId);
+          const result = db.prepare('INSERT INTO Usuario(Login,LoginHash,Senha,IsADM,IsRH,IdEquipe,PublicId,NomeCifrado,Ativo,TrocarSenha) VALUES (?,?,?,?,?,?,?,?,0,1)').run(encrypt(draft.email),loginIndex(draft.email),hashed,adm,rh,team,publicId,nome ? encrypt(nome) : null);
           try { await deliver(draft.email,draft.password); }
           catch (error) {
             db.prepare('DELETE FROM Usuario WHERE IdUsuario=? AND Ativo=0').run(result.lastInsertRowid);
@@ -158,7 +179,7 @@ export function createApi({ db = openDatabase(), deliver = sendCredentials, deli
               transaction(db,()=>{db.prepare('UPDATE Usuario SET Ativo=0 WHERE IdUsuario=?').run(target.IdUsuario);db.prepare('DELETE FROM SessaoWeb WHERE IdUsuario=?').run(target.IdUsuario);});
             }
           }
-          else { const data = await body(req); const [adm,rh] = roles(data); const active=flag(data.active); keepAdmin(target,active,adm); const team=teamExists(data.teamId??null);transaction(db,()=>{db.prepare('UPDATE Usuario SET IsADM=?,IsRH=?,IdEquipe=?,Ativo=? WHERE IdUsuario=?').run(adm,rh,team,active,target.IdUsuario);db.prepare('DELETE FROM SessaoWeb WHERE IdUsuario=?').run(target.IdUsuario);}); }
+          else { const data = await body(req); const [adm,rh] = roles(data); const active=flag(data.active); keepAdmin(target,active,adm); const team=teamExists(data.teamId??null); const nome=Object.hasOwn(data,'nome')?optionalName(data.nome):null; const nomeCifrado=Object.hasOwn(data,'nome')?(nome?encrypt(nome):null):target.NomeCifrado; transaction(db,()=>{db.prepare('UPDATE Usuario SET IsADM=?,IsRH=?,IdEquipe=?,Ativo=?,NomeCifrado=? WHERE IdUsuario=?').run(adm,rh,team,active,nomeCifrado,target.IdUsuario);db.prepare('DELETE FROM SessaoWeb WHERE IdUsuario=?').run(target.IdUsuario);}); }
           json(res, 200, { ok: true }); return true;
         }
       }
