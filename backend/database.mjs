@@ -77,6 +77,45 @@ export function openDatabase(filename = dbPath) {
     db.exec(`UPDATE Avaliacao SET IdEquipeColeta=(SELECT IdEquipe FROM Usuario WHERE Usuario.IdUsuario=Avaliacao.IdUsuario) WHERE IdEquipeColeta IS NULL`);
     db.prepare('INSERT INTO WebMigracao(Nome) VALUES (?)').run('equipe-coleta-v1');
   }
+  if (!db.prepare('SELECT 1 FROM WebMigracao WHERE Nome=?').get('avaliacao-idusuario-nullable-v1')) {
+    const ddl = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='Avaliacao'").get()?.sql || '';
+    const idCol = db.prepare('PRAGMA table_info(Avaliacao)').all().find(c => c.name === 'IdUsuario');
+    if (idCol?.notnull || /ON\s+DELETE\s+CASCADE/i.test(ddl)) {
+      db.exec('PRAGMA foreign_keys=OFF;');
+      try {
+        transaction(db, () => {
+          db.exec(`
+            CREATE TABLE Avaliacao_migracao (
+              IdAvaliacao INTEGER PRIMARY KEY AUTOINCREMENT,
+              IdUsuario INTEGER REFERENCES Usuario(IdUsuario) ON DELETE SET NULL,
+              Data TEXT NOT NULL,
+              ScoreGeral REAL,
+              MargemErroGeral REAL,
+              ScorePilaresJSON TEXT,
+              MargemErroPilaresJSON TEXT,
+              ItensFaltantes INTEGER NOT NULL DEFAULT 0,
+              IdEquipeColeta INTEGER REFERENCES Equipe(IdEquipe) ON DELETE SET NULL
+            );
+            INSERT INTO Avaliacao_migracao (IdAvaliacao, IdUsuario, Data, ScoreGeral, MargemErroGeral, ScorePilaresJSON, MargemErroPilaresJSON, ItensFaltantes, IdEquipeColeta)
+            SELECT IdAvaliacao, IdUsuario, Data, ScoreGeral, MargemErroGeral, ScorePilaresJSON, MargemErroPilaresJSON, ItensFaltantes, IdEquipeColeta FROM Avaliacao;
+            DROP TABLE Avaliacao;
+            ALTER TABLE Avaliacao_migracao RENAME TO Avaliacao;
+            CREATE INDEX IF NOT EXISTS AvaliacaoEquipeData ON Avaliacao(IdEquipeColeta,Data);
+            CREATE INDEX IF NOT EXISTS AvaliacaoUsuarioData ON Avaliacao(IdUsuario,Data);
+            CREATE TRIGGER IF NOT EXISTS AvaliacaoEquipeColeta AFTER INSERT ON Avaliacao
+              WHEN NEW.IdEquipeColeta IS NULL BEGIN
+              UPDATE Avaliacao SET IdEquipeColeta=(SELECT IdEquipe FROM Usuario WHERE IdUsuario=NEW.IdUsuario) WHERE IdAvaliacao=NEW.IdAvaliacao;
+            END;
+          `);
+          db.prepare('INSERT INTO WebMigracao(Nome) VALUES (?)').run('avaliacao-idusuario-nullable-v1');
+        });
+      } finally {
+        db.exec('PRAGMA foreign_keys=ON;');
+      }
+    } else {
+      db.prepare('INSERT INTO WebMigracao(Nome) VALUES (?)').run('avaliacao-idusuario-nullable-v1');
+    }
+  }
   // The supplied prototype stored credentials in plaintext. Convert them once,
   // preserving login compatibility and requiring a password change afterward.
   for (const u of db.prepare('SELECT IdUsuario,Login FROM Usuario WHERE LoginHash IS NULL').all()) {
@@ -92,4 +131,41 @@ export function transaction(db, action) {
   db.exec('BEGIN IMMEDIATE');
   try { const value = action(); db.exec('COMMIT'); return value; }
   catch (error) { db.exec('ROLLBACK'); throw error; }
+}
+
+/**
+ * Exclui definitivamente um usuário preservando o histórico numérico anonimizado
+ * de suas avaliações (LGPD).
+ */
+export function anonymizeAndDeleteUser(db, userId) {
+  return transaction(db, () => {
+    const target = db.prepare('SELECT IdUsuario, IsADM, Ativo FROM Usuario WHERE IdUsuario=?').get(userId);
+    if (!target) {
+      const error = new Error('Usuário não encontrado.');
+      error.status = 404;
+      throw error;
+    }
+    if (target.IsADM && target.Ativo && db.prepare('SELECT COUNT(*) AS n FROM Usuario WHERE IsADM=1 AND Ativo=1').get().n <= 1) {
+      const error = new Error('Mantenha pelo menos um administrador ativo.');
+      error.status = 409;
+      throw error;
+    }
+
+    // 1. Remover textos livres e justificativas individuais vinculados às avaliações do usuário.
+    db.prepare('DELETE FROM Respostas WHERE IdAvaliacao IN (SELECT IdAvaliacao FROM Avaliacao WHERE IdUsuario=?)').run(userId);
+
+    // 2. Remover snapshots individuais vinculados às avaliações do usuário.
+    db.prepare('DELETE FROM RelatorioSnapshot WHERE IdAvaliacao IN (SELECT IdAvaliacao FROM Avaliacao WHERE IdUsuario=?)').run(userId);
+
+    // 3. Desvincular avaliações numéricas preservando equipe, período e escores.
+    db.prepare('UPDATE Avaliacao SET IdUsuario=NULL WHERE IdUsuario=?').run(userId);
+
+    // 4. Excluir sessões, conversas, tokens de recuperação e identidade do titular.
+    db.prepare('DELETE FROM SessaoWeb WHERE IdUsuario=?').run(userId);
+    db.prepare('DELETE FROM ConversaAgente1 WHERE IdUsuario=?').run(userId);
+    db.prepare('DELETE FROM RecuperacaoSenha WHERE IdUsuario=?').run(userId);
+    db.prepare('DELETE FROM Usuario WHERE IdUsuario=?').run(userId);
+
+    return { deleted: true, userId };
+  });
 }

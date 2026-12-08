@@ -31,10 +31,10 @@ function ownData(db,user,evaluation) {
     respostas:interactions(db,a.IdAvaliacao).map(r=>({pilar:r.pilar,pergunta:r.item,pergunta_agente:r.pergunta,resposta:r.resposta,nota:r.nota,justificativa:r.justificativa}))});
 }
 function aggregate(db,team,period) {
-  const rows=db.prepare(`SELECT a.*,u.PublicId FROM Avaliacao a JOIN Usuario u ON u.IdUsuario=a.IdUsuario
+  const rows=db.prepare(`SELECT a.*,u.PublicId FROM Avaliacao a LEFT JOIN Usuario u ON u.IdUsuario=a.IdUsuario
     WHERE a.IdEquipeColeta=? AND length(a.Data)>=10 AND substr(a.Data,1,10)>=? AND substr(a.Data,1,10)<?
-    AND u.IsRH=0 AND u.IsADM=0 ORDER BY a.Data DESC,a.IdAvaliacao DESC`).all(team,period.start,period.end);
-  const latest=new Map();for(const row of rows)if(!latest.has(row.IdUsuario))latest.set(row.IdUsuario,row);
+    AND (u.IdUsuario IS NULL OR (u.IsRH=0 AND u.IsADM=0)) ORDER BY a.Data DESC,a.IdAvaliacao DESC`).all(team,period.start,period.end);
+  const latest=new Map();for(const row of rows){const key=row.IdUsuario??`anon:${row.IdAvaliacao}`;if(!latest.has(key))latest.set(key,row);}
   const valid=[...latest.values()].filter(row=>Number.isFinite(row.ScoreGeral));
   if(valid.length<5)fail(409,`A semana selecionada tem ${valid.length} participantes com score. São necessários pelo menos 5. Avaliações mensais ou trimestrais não são convertidas em dados semanais.`);
   const values=valid.map(r=>r.ScoreGeral);const names=new Set(valid.flatMap(r=>Object.keys(parse(r.ScorePilaresJSON))));const result={};
@@ -42,8 +42,8 @@ function aggregate(db,team,period) {
   const history=db.prepare('SELECT DataRelatorio AS data,ScoreGeral AS score_geral FROM RelatorioEquipe r JOIN RelatorioSnapshot s ON s.IdRelatorio=r.IdRelatorio WHERE r.IdEquipe=? AND r.DataRelatorio<? ORDER BY r.DataRelatorio,r.IdRelatorio').all(team,period.start);
   history.push({data:period.start,score_geral:mean(values)});
   // Explicabilidade do Agente 1 por participante (identificado só pelo ID). Não é enviada ao Agente 2.
-  const explicabilidade=valid.map(r=>({id:r.PublicId,interacoes:interactions(db,r.IdAvaliacao)})).sort((a,b)=>a.id.localeCompare(b.id));
-  return {nome:db.prepare('SELECT NomeEquipe FROM Equipe WHERE IdEquipe=?').get(team).NomeEquipe,score_geral:mean(values),margem_erro:sem(values),pilares:result,historico:history,participantes:valid.length,ids_participantes:valid.map(r=>r.PublicId).sort(),explicabilidade};
+  const explicabilidade=valid.filter(r=>r.PublicId).map(r=>({id:r.PublicId,interacoes:interactions(db,r.IdAvaliacao)})).sort((a,b)=>a.id.localeCompare(b.id));
+  return {nome:db.prepare('SELECT NomeEquipe FROM Equipe WHERE IdEquipe=?').get(team).NomeEquipe,score_geral:mean(values),margem_erro:sem(values),pilares:result,historico:history,participantes:valid.length,ids_participantes:valid.map(r=>r.PublicId).filter(Boolean).sort(),explicabilidade};
 }
 
 export function createReports({ getChart=chart, bridge=pythonBridge }={}) {

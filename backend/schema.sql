@@ -14,13 +14,13 @@ CREATE TABLE IF NOT EXISTS Equipe (
 
     CREATE TABLE IF NOT EXISTS Avaliacao (
         IdAvaliacao INTEGER PRIMARY KEY AUTOINCREMENT,
-        IdUsuario INTEGER NOT NULL,
+        IdUsuario INTEGER,
         Data TEXT NOT NULL, -- Formato recomendado: YYYY-MM-DD
         ScoreGeral REAL,
         MargemErroGeral REAL,
         ScorePilaresJSON TEXT,      -- Ex: {"Exaustão": 3.8, "Distanciamento Mental": 3.1, ...}
         MargemErroPilaresJSON TEXT, -- Ex: {"Exaustão": 0.4, "Distanciamento Mental": 0.3, ...}
-        FOREIGN KEY (IdUsuario) REFERENCES Usuario(IdUsuario) ON DELETE CASCADE
+        FOREIGN KEY (IdUsuario) REFERENCES Usuario(IdUsuario) ON DELETE SET NULL
     );
 
     CREATE TABLE IF NOT EXISTS Respostas (
