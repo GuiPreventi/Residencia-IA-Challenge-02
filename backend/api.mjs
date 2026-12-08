@@ -1,5 +1,5 @@
 import { decrypt, encrypt, hashPassword, verifyPassword, loginIndex, normalizeEmail, randomToken, randomPassword, digestToken, randomPublicId } from './security.mjs';
-import { openDatabase, transaction } from './database.mjs';
+import { openDatabase, transaction, anonymizeAndDeleteUser } from './database.mjs';
 import { mailConfigured, sendCredentials, mailFailure } from './mail.mjs';
 import { redactEmails } from './privacy.mjs';
 import { createRecovery } from './recovery.mjs';
@@ -81,6 +81,15 @@ export function createApi({ db = openDatabase(), deliver = sendCredentials, deli
         res.writeHead(200, { 'Content-Type':'application/json; charset=utf-8', 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff' });
         res.end(JSON.stringify({ profile })); return true;
       }
+      if (p === '/api/me/account' && method === 'DELETE') {
+        const data = await body(req);
+        if (data.confirm !== true) fail(400, 'Confirme a exclusão definitiva da sua conta.');
+        chat.cancelUser(user.IdUsuario);
+        anonymizeAndDeleteUser(db, user.IdUsuario);
+        res.setHeader('Set-Cookie', cookie('', true));
+        json(res, 200, { ok: true });
+        return true;
+      }
       if (p === '/api/logout' && method === 'POST') { chat.cancelUser(user.IdUsuario);db.prepare('DELETE FROM SessaoWeb WHERE TokenHash=?').run(user.TokenHash); res.setHeader('Set-Cookie', cookie('', true)); json(res, 200, { ok: true }); return true; }
       if (p === '/api/password' && method === 'POST') {
         const data = await body(req); const newPassword = text(data.password, 256);
@@ -137,7 +146,18 @@ export function createApi({ db = openDatabase(), deliver = sendCredentials, deli
         const userRoute = p.match(/^\/api\/admin\/users\/(NKS-[A-F0-9]{32})$/);
         if (userRoute && ['PUT','DELETE'].includes(method)) {
           const target = db.prepare('SELECT * FROM Usuario WHERE PublicId=?').get(userRoute[1]); if (!target) fail(404, 'Usuário não encontrado.');
-          if (method === 'DELETE') { keepAdmin(target,0,target.IsADM); transaction(db,()=>{db.prepare('UPDATE Usuario SET Ativo=0 WHERE IdUsuario=?').run(target.IdUsuario);db.prepare('DELETE FROM SessaoWeb WHERE IdUsuario=?').run(target.IdUsuario);}); }
+          if (method === 'DELETE') {
+            if (url.searchParams.get('permanent') === 'true') {
+              const data = req.headers['content-type'] ? await body(req) : {};
+              if (target.IdUsuario === user.IdUsuario && data.confirm !== true) fail(400, 'Confirme a exclusão definitiva da própria conta.');
+              chat.cancelUser(target.IdUsuario);
+              anonymizeAndDeleteUser(db, target.IdUsuario);
+              if (target.IdUsuario === user.IdUsuario) res.setHeader('Set-Cookie', cookie('', true));
+            } else {
+              keepAdmin(target,0,target.IsADM);
+              transaction(db,()=>{db.prepare('UPDATE Usuario SET Ativo=0 WHERE IdUsuario=?').run(target.IdUsuario);db.prepare('DELETE FROM SessaoWeb WHERE IdUsuario=?').run(target.IdUsuario);});
+            }
+          }
           else { const data = await body(req); const [adm,rh] = roles(data); const active=flag(data.active); keepAdmin(target,active,adm); const team=teamExists(data.teamId??null);transaction(db,()=>{db.prepare('UPDATE Usuario SET IsADM=?,IsRH=?,IdEquipe=?,Ativo=? WHERE IdUsuario=?').run(adm,rh,team,active,target.IdUsuario);db.prepare('DELETE FROM SessaoWeb WHERE IdUsuario=?').run(target.IdUsuario);}); }
           json(res, 200, { ok: true }); return true;
         }
