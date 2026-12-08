@@ -10,6 +10,7 @@
     "test": "node --test backend/tests/*.test.mjs",
     "test:chat-ui": "node frontend/tests/chat-entry.browser.mjs",
     "seed": "node backend/seed.mjs",
+    "purge-expired": "node backend/purge-expired.mjs",
     "mail:check": "node backend/check-mail.mjs",
     "graphs": "node backend/graphs.mjs",
     "index-rag": "node backend/index-rag.mjs",

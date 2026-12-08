@@ -5,9 +5,12 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { openBrowser } from '../backend/open-browser.mjs';
 import { createApi } from '../backend/api.mjs';
+import { purgeExpiredData } from '../backend/database.mjs';
 import { createReports } from '../backend/reports.mjs';
 
 const api = createApi({ reports: createReports() });
+purgeExpiredData(api.db);
+setInterval(() => purgeExpiredData(api.db), 6 * 60 * 60 * 1000).unref();
 
 const autoOpen = !process.argv.includes('--no-open');
 const development = process.argv.includes('--dev');

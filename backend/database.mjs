@@ -169,3 +169,40 @@ export function anonymizeAndDeleteUser(db, userId) {
     return { deleted: true, userId };
   });
 }
+
+/**
+ * Remove dados individuais expirados conforme a política de retenção (padrão: 30 dias),
+ * preservando usuários, equipes e relatórios coletivos agregados.
+ */
+export function purgeExpiredData(db, retentionDays = Number(process.env.DATA_RETENTION_DAYS || 30)) {
+  const days = Number.isFinite(retentionDays) && retentionDays > 0 ? Math.floor(retentionDays) : 30;
+  const now = Date.now();
+  const cutoffMs = now - days * 86400000;
+  const cutoffDate = new Date(cutoffMs).toISOString().slice(0, 10);
+
+  const summary = transaction(db, () => {
+    const respostas = Number(
+      db.prepare('DELETE FROM Respostas WHERE IdAvaliacao IN (SELECT IdAvaliacao FROM Avaliacao WHERE substr(Data,1,10)<?)').run(cutoffDate).changes
+    );
+    const snapshots = Number(
+      db.prepare('DELETE FROM RelatorioSnapshot WHERE IdAvaliacao IN (SELECT IdAvaliacao FROM Avaliacao WHERE substr(Data,1,10)<?)').run(cutoffDate).changes
+    );
+    const avaliacoes = Number(
+      db.prepare('DELETE FROM Avaliacao WHERE substr(Data,1,10)<?').run(cutoffDate).changes
+    );
+    const conversas = Number(
+      db.prepare('DELETE FROM ConversaAgente1 WHERE AtualizadaEm<?').run(cutoffMs).changes
+    );
+    const sessoes = Number(
+      db.prepare('DELETE FROM SessaoWeb WHERE ExpiraEm<?').run(now).changes
+    );
+    db.prepare('DELETE FROM RecuperacaoSenha WHERE ExpiraEm<?').run(now);
+    return { avaliacoes, respostas, snapshots, conversas, sessoes };
+  });
+
+  const total = summary.avaliacoes + summary.respostas + summary.snapshots + summary.conversas + summary.sessoes;
+  if (total > 0) {
+    console.log(`Expurgo automático (${days}d): ${JSON.stringify(summary)}`);
+  }
+  return summary;
+}
