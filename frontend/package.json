@@ -1,0 +1,11 @@
+{
+  "name": "niksen-frontend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node ../backend/run-all.mjs --dev",
+    "start": "node ../backend/run-all.mjs",
+    "check": "node --check app.js && node --check server.mjs && node --check live-reload.js && node --check story-motion.js && node --check tree-art.js && node --check portal.js && node --check reports-ui.js && node --check personal-analysis.js && node --check login-controller.js && node --check chat-preview.js && node --check chat-consent.js && node --check password-recovery.js"
+  }
+}

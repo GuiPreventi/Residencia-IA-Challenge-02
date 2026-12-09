@@ -1,0 +1,162 @@
+/* The presentation shares the Niksen palette; the login keeps its own layout. */
+.story-header{display:flex;align-items:center;justify-content:space-between;gap:20px;width:100%}
+.story-about-link{font-size:14px;color:#627455;text-decoration:none;padding:8px 0;border-bottom:1px solid #b9c7aa}
+.story-intro{display:flex;flex-direction:column;align-items:flex-start;min-height:calc(100svh - 150px);width:100%;max-width:520px;margin:0 auto;padding:62px 0 38px}
+.story-kicker{display:flex;align-items:center;gap:8px;font-size:13px;color:#66785b}
+.story-kicker svg{width:17px;height:17px}
+.story-intro h1{font-size:clamp(32px,3.05vw,52px);line-height:1.14;letter-spacing:-1.6px;color:#3d523d;margin:27px 0 25px}
+.story-intro>p{max-width:440px;font-size:16px;line-height:1.8;color:#65745d;margin-bottom:16px}
+.story-intro .story-intro-detail{font-size:15px;color:#78846d;max-width:390px;margin-bottom:25px}
+.story-scroll-cue{display:inline-flex;align-items:center;gap:12px;text-decoration:none;font-size:12px;color:#627455;padding:8px 0}
+.story-arrow { display: inline-block; transition: transform var(--motion-press) var(--ease-out); }
+.scroll-track{height:31px;width:16px;border:1px solid #9cac8b;border-radius:12px;display:flex;justify-content:center;padding-top:6px}
+.scroll-track>span{height:7px;width:2px;background:#7d916b;border-radius:2px}
+.story-seed{margin-top:auto;padding-top:35px;display:flex;align-items:center;gap:19px;color:#8a9b79}
+.story-seed>svg{width:65px;height:65px;padding:17px;border:1px solid #c9d4bb;border-radius:50%;background:#e4ead9;transform:rotate(-12deg)}
+.story-seed>span{font:400 18px/1.5 Georgia,serif;max-width:150px;color:#768868}
+.story-journey{position:relative;display:grid;grid-template-columns:minmax(0,.43fr) minmax(0,.57fr);column-gap:26px;grid-template-rows:repeat(4,minmax(clamp(400px,52svh,560px),auto));max-width:520px;width:100%;margin:42px auto 0;scroll-margin-top:48px}
+.journey-visual{position:sticky;top:max(40px,calc((100dvh - 380px)/2));grid-column:1;grid-row:1 / -1;align-self:start;display:flex;align-items:center;flex-direction:column;padding-top:10px}
+.journey-tree { width: 100%; }
+.journey-chapters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(24px, 1fr));
+  width: min(100%, 176px);
+  margin-top: 8px;
+  position: relative;
+  isolation: isolate;
+}
+.journey-chapters::before {
+  content: "";
+  position: absolute;
+  inset: 50% 12.5% auto;
+  height: 1px;
+  background: #afbea368;
+  z-index: -1;
+}
+.journey-chapters a {
+  position: relative;
+  display: grid;
+  min-height: 34px;
+  place-items: center;
+  border-radius: 8px;
+}
+.journey-chapters a::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1px solid #b4c0a4;
+  background: var(--pine);
+  transition: transform var(--motion-reveal) var(--ease-out);
+}
+.journey-chapters a[aria-current="step"]::before {
+  background: var(--copper);
+  border-color: var(--copper);
+  transform: scale(1.3);
+}
+.growth-art{display:block;width:100%;height:auto;overflow:visible;flex-shrink:0}
+.growth-caption{font:italic 14px/1.6 Georgia,serif;text-align:center;color:#829470;max-width:150px;margin-top:13px}
+.growth-halo{transform-origin:130px 182px}
+.growing-stem{transform-origin:130px 347px}
+.growing-leaf{transform-box:view-box}
+.leaf-a{transform-origin:131px 280px}.leaf-b{transform-origin:134px 242px}.leaf-c{transform-origin:140px 200px}.leaf-d{transform-origin:149px 155px}.leaf-e{transform-origin:156px 105px}
+.journey-step{position:relative;grid-column:2;align-self:stretch;display:flex;flex-direction:column;justify-content:center;padding:32px 0 46px 24px;border-left:1px solid #c9d4bb;scroll-margin-block-start:16px}
+.journey-step::before {
+  content: "";
+  position: absolute;
+  inset: 30% auto 30% -2px;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--copper);
+  transform: scaleY(.94);
+  opacity: 0;
+  transition: opacity var(--motion-reveal) var(--ease-out), transform var(--motion-reveal) var(--ease-out);
+  pointer-events: none;
+}
+.journey-step.is-current::before { opacity: 1; transform: scaleY(1); }
+.journey-step:last-child{border-image:linear-gradient(#c9d4bb,transparent) 1}
+.journey-step h2{font-size:clamp(22px,2.05vw,30px);line-height:1.2;letter-spacing:-.6px;color:#455d3f;margin:13px 0 17px}
+.journey-step p{font-size:14px;line-height:1.85;color:#6b7a60;margin:0 0 16px;max-width:285px}
+.journey-symbol{display:grid;place-items:center;width:34px;height:34px;border:1px solid #c3d0b4;background:#e5ebdb;color:#80956b;border-radius:50%;transition:background-color var(--motion-press) var(--ease-out),color var(--motion-press) var(--ease-out),border-color var(--motion-press) var(--ease-out)}
+.journey-symbol svg{width:17px;height:17px}
+.journey-step.is-current .journey-symbol{background:#5d7951;border-color:#5d7951;color:#fff}
+.journey-detail{font-size:12px;line-height:1.7;color:#7a8b6c;max-width:260px}
+.story-closing{max-width:520px;width:100%;margin:80px auto 60px;padding-top:20px}
+.closing-line{display:block;width:45px;height:1px;background:#a7b796;margin-bottom:28px}
+.story-closing h2{font-size:clamp(30px,2.6vw,40px);letter-spacing:-1px;line-height:1.2;color:#46603f;margin-bottom:20px}
+.story-closing p{font-size:15px;line-height:1.85;color:#75866a}
+.auth-story .story-footer{padding-top:28px;border-top:1px solid #d5ddca}
+@media(min-width:801px) and (max-width:1100px){
+  .story-intro{padding-top:48px}
+  .story-intro h1{font-size:33px;letter-spacing:-1px}
+  .story-intro>p{font-size:15px}
+  .story-journey{column-gap:18px;grid-template-columns:minmax(0,.38fr) minmax(0,.62fr)}
+  .journey-step{padding-left:18px}
+  .journey-step p{font-size:14px}
+  .growth-caption{font-size:13px}
+}
+/* Keep the tree pinned to the viewport. A clipping ancestor with
+   overflow:hidden would make it stick to the presentation instead. */
+@media (max-width: 800px) {
+  .auth-page .auth-story { overflow: clip; }
+  .story-journey .journey-visual { top: clamp(20px, 22svh, 160px); }
+}
+@media (max-width: 360px) {
+  .auth-page .story-journey { grid-template-columns: minmax(96px, .39fr) minmax(0, .61fr); column-gap: 14px; }
+  .journey-step { padding-inline-start: 14px; }
+}
+
+.password-field [data-action="password"] svg {
+  grid-area: 1 / 1;
+  transition: opacity var(--motion-press) var(--ease-out);
+}
+.password-field .password-eye-off,
+.password-field [aria-pressed="true"] .password-eye { opacity: 0; }
+.password-field [aria-pressed="true"] .password-eye-off { opacity: 1; }
+
+#auth-form button[type="submit"] { position: relative; }
+#auth-form[aria-busy="true"] button[type="submit"]::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: 16px;
+  inset-block-start: 50%;
+  width: 14px;
+  height: 14px;
+  margin-top: -7px;
+  border: 2px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+  animation: auth-pending var(--motion-pulse) linear infinite;
+}
+@keyframes auth-pending { to { transform: rotate(360deg); } }
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .story-scroll-cue:hover .story-arrow { transform: translateY(3px); }
+  .journey-chapters a:hover::before { background: var(--copper); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .auth-form-wrap > h1, .auth-form-wrap > p, #auth-form,
+  .story-intro > h2, .story-intro > p, .story-scroll-cue, .story-intro .mark-study {
+    animation: story-arrive var(--motion-panel) var(--ease-out) backwards;
+  }
+  .auth-form-wrap > p, .story-intro > p { animation-delay: var(--motion-stagger); }
+  #auth-form, .story-scroll-cue { animation-delay: calc(2 * var(--motion-stagger)); }
+  .story-intro .mark-study { animation-delay: calc(3 * var(--motion-stagger)); }
+  @keyframes story-arrive {
+    from { opacity: 0; translate: 0 7px; }
+    to { opacity: 1; translate: 0; }
+  }
+  #login-error:not([hidden]),
+  :is(#recovery-request, #recovery-reset) [role="alert"]:not([hidden]) {
+    animation: auth-error-in var(--motion-press) var(--ease-out);
+  }
+  @keyframes auth-error-in { from { opacity: .55; } to { opacity: 1; } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .growth-art * { transform: none !important; }
+  .journey-chapters a[aria-current="step"]::before,
+  .journey-step::before { transform: none; }
+  #auth-form[aria-busy="true"] button[type="submit"]::after {
+    display: none;
+  }
+}
