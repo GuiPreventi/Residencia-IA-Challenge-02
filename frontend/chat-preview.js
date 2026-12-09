@@ -130,7 +130,7 @@ function conversationEnd(conversation, ui) {
   const completed = state === 'completed';
   const incomplete = state === 'incomplete';
   const title = completed ? 'Sua avaliação foi concluída.' : incomplete ? 'Ainda há itens sem resposta.' : state === 'expired' ? 'Esta conversa expirou.' : 'Esta conversa foi encerrada.';
-  const description = completed ? 'Os resultados já estão disponíveis no Acompanhamento.' : incomplete ? `${answered ?? 'Alguns'} de 12 itens respondidos. Responda os itens pendentes para concluir a análise.` : 'Inicie uma nova conversa quando quiser.';
+  const description = completed ? 'Os resultados já estão disponíveis no Acompanhamento.' : incomplete ? `${answered ?? 'Alguns'} de 12 perguntas respondidas. As que ficaram sem resposta não entram na análise. Clique em "Responder itens pendentes" para a Niksen perguntar só o que falta.` : 'Inicie uma nova conversa quando quiser.';
   return `<div class="conversation-complete">
     ${completed ? `<span class="chat-complete-mark" aria-hidden="true">${ui.icon('check')}</span>` : ''}
     <div class="conversation-end-copy"><strong>${title}</strong><p>${description}</p></div>
@@ -139,8 +139,18 @@ function conversationEnd(conversation, ui) {
   </div>`;
 }
 
-function composer(waiting, ui) {
+// Barra de progresso: quantos dos 12 itens do BAT-12 já foram respondidos nesta conversa.
+function progress(answered) {
+  const total = 12, done = Math.max(0, Math.min(total, Number(answered) || 0));
+  return `<div class="chat-progress" role="progressbar" aria-label="Itens respondidos" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}">
+    <span class="chat-progress-label">${done} de ${total} perguntas respondidas</span>
+    <div class="progress"><span style="transform:scaleX(${done / total})"></span></div>
+  </div>`;
+}
+
+function composer(waiting, ui, answered) {
   return `<div class="composer-area">
+    ${progress(answered)}
     <p id="chat-wait" class="chat-wait-status" role="status" ${waiting ? '' : 'hidden'}>${waitDots()} A Niksen está preparando a próxima mensagem</p>
     <form id="portal-chat" class="composer" aria-describedby="chat-note" ${waiting ? 'aria-busy="true"' : ''}>
       <label class="sr-only" for="chat-preview-message">Sua mensagem</label>
@@ -148,7 +158,7 @@ function composer(waiting, ui) {
         <textarea id="chat-preview-message" name="message" rows="1" maxlength="800" required placeholder="Escreva sua resposta…" ${waiting ? 'disabled' : ''}></textarea>
         <button class="send" type="submit" aria-label="Enviar mensagem" ${waiting ? 'disabled' : ''}>${ui.icon('send')}</button>
       </div>
-      <div class="composer-bottom"><span class="composer-hint">Enter para enviar · Shift+Enter para nova linha</span></div>
+      <div class="composer-bottom"><span class="composer-hint">Enter para enviar · Shift+Enter para nova linha</span><button type="button" class="text-button chat-skip" data-portal="chat-skip" ${waiting ? 'disabled' : ''}>Pular esta pergunta</button></div>
     </form>
   </div>`;
 }
@@ -165,7 +175,7 @@ export async function renderChatPreview(context){
     <div class="chat-heading"><div class="chat-actions">${active?'<button type="button" class="text-button" data-portal="chat-cancel">Encerrar conversa</button>':''}<button type="button" class="text-button" data-portal="chat-reset">${ui.icon('plus')} Nova conversa</button></div></div>
     <div class="chat-center"><h1 id="chat-preview-title" class="sr-only">Conversa com a Niksen</h1><section class="conversation" aria-label="Sua conversa"><div id="messages" role="log" aria-live="polite">${conversationMessages(messages, ui)}</div></section>
     <p id="chat-error" role="alert" class="portal-error" hidden></p>
-    ${closed ? conversationEnd(c, ui) : composer(waiting, ui)}
+    ${closed ? conversationEnd(c, ui) : composer(waiting, ui, c.answered)}
     <p id="chat-note" class="chat-disclaimer">A Niksen não faz diagnósticos e não substitui acompanhamento profissional. Você pode pular perguntas ou encerrar quando quiser.</p></div>
   </section>`;
 }
@@ -187,6 +197,14 @@ export async function handleChatPreviewClick(action,button,context){
     button.disabled=true;await context.request(`/me/chat/${panel.dataset.id}/cancel`,{method:'POST',body:{}});context.closeDialog();
     landingOwner=context.session.publicId;
     if(context.isView('chat')){await context.render();document.querySelector('[data-portal=chat-start]')?.focus({preventScroll:true});}return;
+  }
+  if(action==='chat-skip'){
+    // Envia um pedido de pular como mensagem da pessoa; o Agente 1 marca a pergunta atual como não respondida.
+    const field=document.querySelector('#chat-preview-message');
+    if(!field||field.disabled)return;
+    field.value='Prefiro pular esta pergunta.';
+    field.form.requestSubmit();
+    return;
   }
   if(action==='chat-resume'){
     const label = button.textContent;

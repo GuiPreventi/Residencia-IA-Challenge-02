@@ -88,10 +88,16 @@ def handle(command):
     elif command['operation'] == 'resume':
         if conversation is None or not conversation.sessao.concluida or len(conversation.sessao.valores)==12:
             raise ValueError('Estado inválido.')
+        pendentes = [k for k in agent.CAMPOS if k not in conversation.sessao.valores]
         conversation.sessao.pulados.clear()
         conversation.sessao.concluida = False
         conversation.fase = 'conversa'
-        conversation.mensagens.append({'role':'user','content':'[A pessoa decidiu responder aos itens que havia pulado. Retome a coleta.]'})
+        # Diz ao modelo exatamente quais itens faltam, para ele não voltar a itens já respondidos.
+        lista = '; '.join(f'{k} (ex.: "{agent.CAMPOS[k]["variantes"][1]}")' for k in pendentes)
+        conversation.mensagens.append({'role':'user','content':(
+            f'[A pessoa decidiu responder aos {len(pendentes)} itens que tinham ficado sem resposta: {lista}. '
+            'Pergunte SOMENTE sobre esses itens, um por vez, começando pelo primeiro, com uma pergunta diferente da '
+            'que foi feita antes. Os outros itens já estão respondidos: não pergunte sobre eles.]')})
         replies = conversation._vez_do_modelo()
     elif command['operation'] == 'message':
         if conversation is None:

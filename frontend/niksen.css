@@ -435,3 +435,34 @@ dialog[open]:not(:has(#portal-chat-consent))::backdrop { opacity: 1; }
   #modal form[aria-busy="true"] :is(button[type="submit"], button:not([type])):disabled::after { animation: none; }
   .primary:active:not(:disabled), .secondary:active:not(:disabled) { transform: none; }
 }
+
+/* Legibilidade: textos maiores no chat e nos painéis (feedback dos testes: "texto pequeno demais"). */
+.chat-progress { display: grid; gap: 8px; margin: 0 0 14px; }
+.chat-progress-label { font-size: 14px; color: var(--muted); }
+.chat-progress .progress { height: 7px; }
+.chat-progress .progress > span { background: var(--green); }
+.chat-preview .composer-bottom { justify-content: space-between; align-items: center; gap: 12px; }
+.chat-preview .chat-skip { font-size: 14px; min-height: 36px; text-decoration: underline; text-underline-offset: 4px; }
+.chat-preview .chat-skip:disabled { opacity: .45; }
+@media (min-width: 541px) {
+  .chat-preview .message, .chat-preview .message p { font-size: 17px; line-height: 1.65; }
+  .chat-preview .assistant-label { font-size: 13px; }
+  .chat-preview .composer textarea { font-size: 17px; }
+  .chat-preview .composer-hint { font-size: 13px; }
+  .chat-preview .chat-disclaimer { font-size: 13px; }
+  .chat-preview .chat-heading .text-button { font-size: 14px; }
+  .conversation-complete strong { font-size: 16px; }
+  .conversation-complete p, .conversation-complete button { font-size: 14px; }
+  .nav-item { font-size: 15px; }
+  .sidebar-profile strong { font-size: 14px; }
+  .sidebar-profile small { font-size: 12px; }
+  .panel p, .metric p, .privacy-banner p, .chart-caption { font-size: 14px; }
+  .metric > span:first-child, .privacy-banner strong, .eyebrow { font-size: 14px; }
+  .dimension > div:first-child { font-size: 14px; }
+  .dimension strong { font-size: 15px; }
+  .dimension small, .legend, .chart-x, .chart-y { font-size: 12px; }
+  .dashboard-toolbar label, .dashboard-toolbar select { font-size: 14px; }
+  .section-heading p { font-size: 16px; }
+  dialog p, dialog.chat-consent .consent-document p { font-size: 15px; }
+  .consent-check, dialog.chat-consent .consent-check { font-size: 14px; }
+}

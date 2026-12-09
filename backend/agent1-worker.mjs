@@ -6,7 +6,7 @@ const unavailable=()=>Object.assign(new Error('Não foi possível conversar com 
 export function createAgentWorker(){
   const configured=Number(process.env.AGENT1_TIMEOUT_SECONDS||900);
   const timeout=Number.isFinite(configured)?Math.max(30,Math.min(3600,configured))*1000:900000;
-  const names=['PATH','Path','SystemRoot','SYSTEMROOT','TEMP','TMP','LOCAL_MODEL','LLM_BACKEND','OPENAI_BASE_URL','OLLAMA_URL','CONTEXTO_LOCAL'];
+  const names=['PATH','Path','SystemRoot','SYSTEMROOT','TEMP','TMP','LOCAL_MODEL','LLM_BACKEND','OPENAI_BASE_URL','OLLAMA_URL','CONTEXTO_LOCAL','AGENT1_LOG_AVALIADOR'];
   const env=Object.fromEntries(names.filter(name=>process.env[name]!==undefined).map(name=>[name,process.env[name]]));
   Object.assign(env,{PYTHONIOENCODING:'utf-8',PYTHONUNBUFFERED:'1'});
   const child=spawn(pythonExecutable(),[path.join(projectRoot,'backend/agent1_worker.py')],{cwd:projectRoot,env,windowsHide:true,stdio:['pipe','pipe','pipe']});
