@@ -67,7 +67,8 @@ db.prepare('INSERT INTO RecuperacaoSenha(TokenHash,IdUsuario,ExpiraEm,Ativo,Senh
 
 const reports = createReports({
   getChart: async () => Buffer.from('png').toString('base64'),
-  bridge: async ({ operation, dados }) => {
+  bridge: async ({ operation, dados, textos }) => {
+    if (operation === 'anonymize') return { textos };
     if (operation === 'analyze') {
       return {
         analise: {

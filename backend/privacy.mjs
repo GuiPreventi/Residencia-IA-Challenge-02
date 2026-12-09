@@ -1,3 +1,5 @@
+import { anonimizarTexto } from './anonymize.mjs';
+
 const publicIdPattern = /^NKS-[A-F0-9]{32}$/;
 
 // Protect legacy reports and model-generated text as well as structured fields.
@@ -21,6 +23,8 @@ export function personalSnapshot(snapshot, publicId) {
   });
 }
 
+const paraRH = texto => anonimizarTexto(redactEmails(texto));
+
 export function teamSnapshot(snapshot) {
   const g = snapshot.grupo;
   return redactEmails({
@@ -28,7 +32,9 @@ export function teamSnapshot(snapshot) {
       participantes:g.participantes,ids_participantes:[...new Set((g.ids_participantes || []).filter(value => publicIdPattern.test(value)))].sort(),
       // Explicabilidade do Agente 1: pergunta, resposta, nota e justificativa de cada participante, só pelo ID.
       explicabilidade:(Array.isArray(g.explicabilidade) ? g.explicabilidade : []).filter(p => publicIdPattern.test(p?.id))
-        .map(p => ({id:p.id,interacoes:(p.interacoes || []).map(i => ({pilar:i.pilar,item:i.item,pergunta:i.pergunta,resposta:i.resposta,nota:i.nota,justificativa:i.justificativa}))}))},
+        // Para o RH, pronomes (ele, ela...) e cargos ou parentescos ("meu chefe") viram [pessoa].
+        // Os nomes e apelidos já foram trocados pelo spaCy em reports.mjs.
+        .map(p => ({id:p.id,interacoes:(p.interacoes || []).map(i => ({pilar:i.pilar,item:i.item,pergunta:paraRH(i.pergunta),resposta:paraRH(i.resposta),nota:i.nota,justificativa:paraRH(i.justificativa)}))}))},
     analise:snapshot.analise ? {analise_scores_e_historico:snapshot.analise.analise_scores_e_historico,
       pontos_de_atencao:snapshot.analise.pontos_de_atencao,
       // Relatórios gerados antes destes campos continuam válidos: os campos ficam vazios.
@@ -37,5 +43,7 @@ export function teamSnapshot(snapshot) {
       conclusao_grupo:snapshot.analise.conclusao_grupo} : null,
     fontes:snapshot.fontes || [], grafico_b64:snapshot.grafico_b64 || null,
     inicio:snapshot.inicio,fim:snapshot.fim,geradoEm:snapshot.geradoEm,
+    // true quando os nomes da explicabilidade já passaram pelo spaCy na geração do relatório.
+    anonimizado:snapshot.anonimizado===true,
   });
 }

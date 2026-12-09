@@ -46,6 +46,19 @@ function aggregate(db,team,period) {
   return {nome:db.prepare('SELECT NomeEquipe FROM Equipe WHERE IdEquipe=?').get(team).NomeEquipe,score_geral:mean(values),margem_erro:sem(values),pilares:result,historico:history,participantes:valid.length,ids_participantes:valid.map(r=>r.PublicId).filter(Boolean).sort(),explicabilidade};
 }
 
+// Explicabilidade para o RH: nomes e apelidos são trocados por [pessoa] com o spaCy (no Python);
+// pronomes e cargos são trocados depois pela lista em anonymize.mjs (teamSnapshot).
+const camposTexto=['pergunta','resposta','justificativa'];
+async function anonymizeExplainability(bridge,explicabilidade) {
+  const lista=Array.isArray(explicabilidade)?explicabilidade:[];
+  const textos=lista.flatMap(p=>(p.interacoes||[]).flatMap(i=>camposTexto.map(campo=>typeof i[campo]==='string'?redactEmails(i[campo]):null)));
+  if(!textos.some(Boolean))return lista;
+  const result=await bridge({operation:'anonymize',textos});
+  if(!Array.isArray(result?.textos)||result.textos.length!==textos.length)fail(503,'Não foi possível anonimizar a explicabilidade. O relatório não foi exibido.');
+  let k=0;
+  return lista.map(p=>({...p,interacoes:(p.interacoes||[]).map(i=>{const copia={...i};for(const campo of camposTexto)copia[campo]=result.textos[k++];return copia;})}));
+}
+
 export function createReports({ getChart=chart, bridge=pythonBridge }={}) {
   const chartCache=new Map();
   const revision=evaluations=>createHash('sha256').update(JSON.stringify(evaluations)).digest('hex');
@@ -59,11 +72,14 @@ export function createReports({ getChart=chart, bridge=pythonBridge }={}) {
   }
   const generating=new Set();
   async function generate(key,work) {if(generating.has(key))fail(409,'Esta análise já está sendo gerada.');generating.add(key);try{return await work();}finally{generating.delete(key);}}
-  function getTeamReport(db,key) {
+  async function getTeamReport(db,key) {
     const r=db.prepare('SELECT r.*,s.Payload FROM RelatorioEquipe r LEFT JOIN RelatorioSnapshot s ON s.IdRelatorio=r.IdRelatorio WHERE r.IdRelatorio=?').get(id(key));
     if(!r)fail(404,'Relatório não encontrado.');
     if(!r.Payload)fail(409,'Este relatório legado ainda não possui snapshot de participantes e exportação segura. Gere um relatório semanal com as avaliações datadas.');
-    return teamSnapshot(parse(decrypt(r.Payload)));
+    const saved=parse(decrypt(r.Payload));
+    // Relatórios gerados antes do spaCy: anonimiza na hora de exibir (o arquivo salvo não muda).
+    if(!saved.anonimizado&&saved.grupo?.explicabilidade?.length)saved.grupo={...saved.grupo,explicabilidade:await anonymizeExplainability(bridge,saved.grupo.explicabilidade)};
+    return teamSnapshot(saved);
   }
   async function download(res,snapshot,individual,format) {
     const {html}=await bridge({operation:'render',snapshot,individual});
@@ -102,7 +118,8 @@ export function createReports({ getChart=chart, bridge=pythonBridge }={}) {
             const grafico_b64=await getChart(grupo.historico,false);
             const {ids_participantes,explicabilidade,...analysisData}=grupo;
             const result=await bridge({operation:'analyze',dados:redactEmails(analysisData),grafico_b64,individual:false});
-            const snapshot=teamSnapshot({grupo,analise:result.analise,fontes:result.fontes,grafico_b64,inicio:period.start,fim:period.end,geradoEm:new Date().toISOString()});
+            const anonimo={...grupo,explicabilidade:await anonymizeExplainability(bridge,grupo.explicabilidade)};
+            const snapshot=teamSnapshot({grupo:anonimo,analise:result.analise,fontes:result.fontes,grafico_b64,inicio:period.start,fim:period.end,geradoEm:new Date().toISOString(),anonimizado:true});
             return transaction(db,()=>{
               if(db.prepare('SELECT 1 FROM RelatorioEquipe WHERE IdEquipe=? AND DataRelatorio=?').get(team,period.start))fail(409,'Já existe um relatório para esta semana.');
               const r=db.prepare('INSERT INTO RelatorioEquipe(IdEquipe,DataRelatorio,ScoreGeral,MargemErroGeral,ScorePilaresJSON,MargemErroPilaresJSON,AnaliseAgente,ConclusaoAgente) VALUES (?,?,?,?,?,?,?,?)').run(team,period.start,grupo.score_geral,grupo.margem_erro,JSON.stringify(Object.fromEntries(Object.entries(grupo.pilares).map(([k,v])=>[k,v.score]))),JSON.stringify(Object.fromEntries(Object.entries(grupo.pilares).map(([k,v])=>[k,v.margem_erro]))),JSON.stringify(snapshot.analise),snapshot.analise?.conclusao_grupo??null);
@@ -112,7 +129,7 @@ export function createReports({ getChart=chart, bridge=pythonBridge }={}) {
         }
       }
       const report=p.match(/^\/api\/rh\/reports\/(\d+)(?:\/(pdf|html))?$/);
-      if(report&&method==='GET'){const snapshot=getTeamReport(db,report[1]);if(report[2])await download(res,snapshot,false,report[2]);else json(res,200,{report:snapshot});return true;}
+      if(report&&method==='GET'){const snapshot=await getTeamReport(db,report[1]);if(report[2])await download(res,snapshot,false,report[2]);else json(res,200,{report:snapshot});return true;}
     }
     if(p==='/api/me/evaluations'&&method==='GET'){json(res,200,{evaluations:db.prepare('SELECT IdAvaliacao AS id,Data AS data,ItensFaltantes AS itens_faltantes FROM Avaliacao WHERE IdUsuario=? ORDER BY Data DESC,IdAvaliacao DESC').all(user.IdUsuario)});return true;}
     const mine=p.match(/^\/api\/me\/evaluations\/(\d+)(?:\/(generate|pdf|html))?$/);

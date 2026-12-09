@@ -1,11 +1,13 @@
 // Cria uma equipe de teste com 5 participantes fictícios e avaliações BAT-12 completas
 // na semana atual, para gerar o relatório de equipe pelo login do RH.
-// Uso: node backend/seed-equipe-teste.mjs ["Nome da equipe"]
+// Uso: node backend/seed-equipe-teste.mjs ["Nome da equipe"] [--com-nomes]
+// --com-nomes: respostas citam nomes, pronomes e cargos, para testar a anonimização do relatório do RH.
 import fs from 'node:fs';
 import { openDatabase, transaction } from './database.mjs';
 import { encrypt, loginIndex, hashPassword, randomPassword, randomPublicId } from './security.mjs';
 
-const NOME_EQUIPE = process.argv[2] || 'Equipe Teste NR-01';
+const COM_NOMES = process.argv.includes('--com-nomes');
+const NOME_EQUIPE = process.argv.slice(2).find(a => !a.startsWith('--')) || 'Equipe Teste NR-01';
 const itens = Object.values(JSON.parse(fs.readFileSync(new URL('./agent1-items.json', import.meta.url), 'utf8')));
 const pilares = ['Exaustão', 'Distanciamento Mental', 'Prejuízo Cognitivo', 'Prejuízo Emocional'];
 
@@ -22,6 +24,7 @@ const notas = [
 // Respostas fictícias por nota, para a explicabilidade (pergunta, resposta e justificativa).
 const frase = ['', 'Nunca acontece comigo', 'Acontece raramente, bem de vez em quando', 'Algumas vezes, depende da semana', 'Com frequência, quase toda semana', 'Sempre, todo dia'];
 const frequencia = ['', 'nunca', 'raramente', 'algumas vezes', 'com frequência', 'sempre'];
+const comNomes = ['', 'Nunca, o meu chefe Carlos é tranquilo', 'Raramente, só quando a Joana cobra prazo', 'Algumas vezes, quando ela me liga depois do expediente', 'Com frequência, minha gestora pede tudo pra ontem', 'Sempre, o Kleber da contabilidade e o pai dele me irritam'];
 
 const media = valores => valores.reduce((a, b) => a + b, 0) / valores.length;
 const sem = valores => {
@@ -55,8 +58,8 @@ transaction(db, () => {
       itens.filter(item => item.pilar === p).slice(0, 3).forEach((item, j) => {
         const nota = linha[k * 3 + j];
         db.prepare('INSERT INTO Respostas(IdAvaliacao,Pilar,Pergunta,Resposta,Nota,JustificativaAgente,PerguntaAgente) VALUES (?,?,?,?,?,?,?)')
-          .run(avaliacao, p, item.pergunta, encrypt(`${frase[nota]} (resposta fictícia de teste)`), nota,
-            encrypt(`"${frase[nota]}" -> frequência ${frequencia[nota]} (dado de teste)`),
+          .run(avaliacao, p, item.pergunta, encrypt(COM_NOMES ? comNomes[nota] : `${frase[nota]} (resposta fictícia de teste)`), nota,
+            encrypt(`"${COM_NOMES ? comNomes[nota] : frase[nota]}" -> frequência ${frequencia[nota]} (dado de teste)`),
             encrypt(`Sobre isso: "${item.pergunta}". Com que frequência acontece com você?`));
       });
     });

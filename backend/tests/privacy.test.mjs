@@ -49,3 +49,18 @@ test('Explicabilidade do snapshot coletivo usa só IDs válidos e protege e-mail
   assert.ok(!('extra' in value.grupo.explicabilidade[0].interacoes[0]));
   assert.deepEqual(teamSnapshot({grupo:{nome:'Legado'},analise:null}).grupo.explicabilidade,[]);
 });
+
+test('Explicabilidade para o RH troca pronomes e cargos por [pessoa] sem alterar o texto comum',()=>{
+  const publicId=randomPublicId();
+  const value=teamSnapshot({grupo:{nome:'Equipe',pilares:{},historico:[],explicabilidade:[{id:publicId,interacoes:[{pilar:'Exaustão',item:'Item',pergunta:'Você falou que seu chefe cobra muito. E agora?',resposta:'Meu chefe [pessoa] me cobra e ela também; falei com a [pessoa]',nota:4,justificativa:'"Algumas vezes fico exausto no trabalho"'}]}]},analise:null});
+  const i=value.grupo.explicabilidade[0].interacoes[0];
+  assert.equal(i.pergunta,'Você falou que [pessoa] cobra muito. E agora?');
+  assert.equal(i.resposta,'[pessoa] me cobra e [pessoa] também; falei com [pessoa]');
+  assert.equal(i.justificativa,'"Algumas vezes fico exausto no trabalho"');
+  assert.ok(!/chefe|\bela\b/i.test(JSON.stringify(value)));
+});
+
+test('Relatório pessoal mantém o texto original da própria pessoa',()=>{
+  const value=personalSnapshot({dados:{pilares:{},historico:[],respostas:[{pilar:'Exaustão',pergunta:'Item',nota:3,resposta:'Meu chefe Carlos me cobra'}]},analise:null},randomPublicId());
+  assert.equal(value.dados.respostas[0].resposta,'Meu chefe Carlos me cobra');
+});

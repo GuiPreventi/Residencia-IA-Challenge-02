@@ -5,5 +5,8 @@ jinja2>=3.1.6,<4
 pydantic>=2.10,<3
 weasyprint>=66,<71
 ollama>=0.6,<1
+# Anonimização de nomes na explicabilidade exibida ao RH (spaCy + modelo em português, ~40 MB).
+spacy>=3.8,<3.9
+pt_core_news_md @ https://github.com/explosion/spacy-models/releases/download/pt_core_news_md-3.8.0/pt_core_news_md-3.8.0-py3-none-any.whl
 # RAG and model dependencies (install when the team's indexed knowledge base is available):
 # python -m pip install -r backend/requirements-rag.txt

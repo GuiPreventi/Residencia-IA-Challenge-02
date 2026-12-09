@@ -29,6 +29,11 @@ def run(payload):
         analysis, _ = criaDoc.executar_agente_2(payload["dados"], context, individual=payload.get("individual", False))
         return {"analise": analysis.model_dump(), "fontes": sources}
 
+    if payload["operation"] == "anonymize":
+        # Nomes e apelidos viram [pessoa] com o spaCy. Pronomes e cargos ficam com a lista do Node.
+        from anonimizar import anonimizar
+        return {"textos": anonimizar(payload["textos"])}
+
     if payload["operation"] == "render":
         from jinja2 import Environment, select_autoescape
         snapshot = payload["snapshot"]
