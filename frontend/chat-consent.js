@@ -7,9 +7,9 @@ export const consentTerm = `
     <p>Com suas respostas, o sistema calcula pontuações e gera análises individuais e coletivas para acompanhamento dos indicadores relacionados ao esgotamento profissional.</p>
     <p>Esta conversa não faz diagnóstico e não substitui avaliação ou acompanhamento de um profissional.</p></section>
   <section><h3>Sua participação é voluntária</h3>
-    <p>Você decide se quer participar. Pode pular qualquer pergunta ou encerrar quando quiser, pelo botão “Encerrar conversa” ou digitando “sair”.</p>
+    <p>Você decide se quer participar. Pode encerrar quando quiser, pelo botão “Encerrar conversa” ou digitando “sair”.</p>
     <p>A conversa se limita ao questionário: o assistente não responde a outros assuntos e pode encerrar a coleta se ela sair muito do tema.</p>
-    <p>Se houver itens pulados, a avaliação ficará incompleta e sem pontuação final. Você poderá responder aos itens pendentes enquanto a conversa ainda estiver disponível. A análise só será concluída quando todos os 12 itens tiverem sido respondidos.</p></section>
+    <p>Se encerrar antes de responder aos 12 itens, a coleta em andamento é descartada sem pontuação final. A análise só será concluída quando todos os 12 itens tiverem sido respondidos.</p></section>
   <section><h3>Identificação e privacidade</h3>
     <p>O assistente não pede seu nome nem dados que identifiquem você diretamente. Sua participação utiliza o ID aleatório associado à sua conta e a equipe cadastrada pelo administrador.</p>
     <p>Esse ID é um identificador pseudonimizado: ele não torna a conta completamente anônima, pois permanece associado a ela no sistema.</p>

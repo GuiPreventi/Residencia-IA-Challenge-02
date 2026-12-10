@@ -50,7 +50,7 @@ function landing({ ui }) {
     <div class="chat-entry-layout">
       <div class="chat-entry-copy">
         <h1 id="chat-preview-title">Como você tem se sentido no trabalho?</h1>
-        <p class="chat-entry-description">Converse com a Niksen sobre sua rotina. Você pode pular perguntas ou encerrar quando quiser.</p>
+        <p class="chat-entry-description">Converse com a Niksen sobre sua rotina. Você pode encerrar a conversa quando quiser.</p>
         <button type="button" class="primary chat-start-button" data-portal="chat-start" aria-haspopup="dialog" aria-describedby="chat-entry-next">${ui.icon('chat')} Iniciar conversa</button>
         <p class="chat-entry-next" id="chat-entry-next">O termo de consentimento vem primeiro.</p>
         <p id="chat-error" class="portal-error" role="alert" hidden></p>
@@ -158,7 +158,7 @@ function composer(waiting, ui, answered) {
         <textarea id="chat-preview-message" name="message" rows="1" maxlength="800" required placeholder="Escreva sua resposta…" ${waiting ? 'disabled' : ''}></textarea>
         <button class="send" type="submit" aria-label="Enviar mensagem" ${waiting ? 'disabled' : ''}>${ui.icon('send')}</button>
       </div>
-      <div class="composer-bottom"><span class="composer-hint">Enter para enviar · Shift+Enter para nova linha</span><button type="button" class="text-button chat-skip" data-portal="chat-skip" ${waiting ? 'disabled' : ''}>Pular esta pergunta</button></div>
+      <div class="composer-bottom"><span class="composer-hint">Enter para enviar · Shift+Enter para nova linha</span><button type="button" class="text-button chat-skip" data-portal="chat-cancel" ${waiting ? 'disabled' : ''}>Encerrar conversa</button></div>
     </form>
   </div>`;
 }
@@ -176,7 +176,7 @@ export async function renderChatPreview(context){
     <div class="chat-center"><h1 id="chat-preview-title" class="sr-only">Conversa com a Niksen</h1><section class="conversation" aria-label="Sua conversa"><div id="messages" role="log" aria-live="polite">${conversationMessages(messages, ui)}</div></section>
     <p id="chat-error" role="alert" class="portal-error" hidden></p>
     ${closed ? conversationEnd(c, ui) : composer(waiting, ui, c.answered)}
-    <p id="chat-note" class="chat-disclaimer">A Niksen não faz diagnósticos e não substitui acompanhamento profissional. Você pode pular perguntas ou encerrar quando quiser.</p></div>
+    <p id="chat-note" class="chat-disclaimer">A Niksen não faz diagnósticos e não substitui acompanhamento profissional. Você pode encerrar a conversa quando quiser.</p></div>
   </section>`;
 }
 
@@ -194,16 +194,17 @@ export async function handleChatPreviewClick(action,button,context){
     return;
   }
   if(action==='chat-confirm-cancel'){
-    button.disabled=true;await context.request(`/me/chat/${panel.dataset.id}/cancel`,{method:'POST',body:{}});context.closeDialog();
-    landingOwner=context.session.publicId;
-    if(context.isView('chat')){await context.render();document.querySelector('[data-portal=chat-start]')?.focus({preventScroll:true});}return;
-  }
-  if(action==='chat-skip'){
-    // Envia um pedido de pular como mensagem da pessoa; o Agente 1 marca a pergunta atual como não respondida.
-    const field=document.querySelector('#chat-preview-message');
-    if(!field||field.disabled)return;
-    field.value='Prefiro pular esta pergunta.';
-    field.form.requestSubmit();
+    button.disabled=true;
+    try{
+      await context.request(`/me/chat/${panel.dataset.id}/cancel`,{method:'POST',body:{}});
+      context.closeDialog();
+      landingOwner=context.session.publicId;
+      if(context.isView('chat')){await context.render();document.querySelector('[data-portal=chat-start]')?.focus({preventScroll:true});}
+    }catch(error){
+      showError(context,error);
+    }finally{
+      button.disabled=false;
+    }
     return;
   }
   if(action==='chat-resume'){

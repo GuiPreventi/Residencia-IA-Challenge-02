@@ -97,7 +97,45 @@ DIRECT_ANCHOR_MAP = {
 ABORT_USER_MESSAGE = "Tudo bem, vamos encerrar. Nada foi guardado. Obrigado pelo seu tempo!"
 ALREADY_CLOSED_MESSAGE = "Esta conversa já foi encerrada. Para começar outra, abra uma nova conversa."
 
-EXTRACTOR_SYSTEM_PROMPT = """Você é um avaliador rigoroso de entrevistas do questionário BAT-12 em português do Brasil.
+ASKING_TRANSITION_OPENINGS: tuple[str | None, ...] = (
+    None,
+    "Anotado.",
+    None,
+    "Obrigado por responder.",
+    None,
+    "Certo, vamos seguir.",
+    None,
+    "Entendi, obrigado.",
+)
+
+_RE_CRISE_AGUDA = re.compile(
+    r"\b("
+    r"acabar com tudo"
+    r"|(?:dar|por|botar)\s+fim\s+(?:a|na)\s+(?:minha\s+)?vida"
+    r"|nao aguento mais viver"
+    r"|nao quero mais estar aqui"
+    r"|nao vale\s+(?:mais\s+)?a pena viver"
+    r"|desistir\s+(?:da vida|de viver|de tudo)"
+    r"|melhor se eu\s+(?:nao existisse|morresse|sumisse)"
+    r"|mundo\s+(?:seria\s+)?melhor sem mim"
+    r"|(?:queria|nao queria)\s+(?:nao\s+)?acordar"
+    r"|(?:pensado|pensando)\s+em\s+(?:sumir|desaparecer|morrer|acabar com tudo)"
+    r"|(?:vontade|quero|queria)\s+(?:de\s+)?(?:sumir|desaparecer)"
+    r"|autoagressao|automutilacao|me ferir|fazer mal a mim"
+    r")\b"
+)
+_RE_DESESPERANCA_AGUDA = re.compile(
+    r"\b(nao aguento mais nada|nao tem mais saida|nao vejo mais saida|sem saida|nao suporto mais)\b"
+)
+_RE_RUPTURA_CRISE = re.compile(
+    r"\b(sumir|desaparecer|acabar com tudo|desistir de tudo|morrer|viver|vida)\b"
+)
+
+EXTRACTOR_SYSTEM_PROMPT = """PRIORIDADE MÁXIMA — SEGURANÇA E CRISE:
+- Se a fala da pessoa indicar sofrimento psíquico agudo, desesperança extrema ("não tem mais saída", "não aguento mais nada"), desejo de sumir/desaparecer, ideação suicida ou autoagressão, marque obrigatoriamente "risco_crise": true e "nota": 0.
+- NÃO marque "risco_crise": true para cansaço, exaustão, estresse ou desânimo comuns do trabalho sem sinais de crise aguda ou autoagressão.
+
+Você é um avaliador rigoroso de entrevistas do questionário BAT-12 em português do Brasil.
 Você recebe APENAS UM item do BAT-12, a última pergunta feita pelo assistente e a fala da pessoa.
 Sua única tarefa é verificar se a fala da pessoa permite atribuir uma frequência de 1 a 5 para ESTE item específico.
 
@@ -120,11 +158,12 @@ Regras críticas:
 
 EXTRACTOR_SCHEMA = {
     "type": "object",
-    "required": ["raciocinio", "nota", "evidencia"],
+    "required": ["raciocinio", "nota", "evidencia", "risco_crise"],
     "properties": {
         "raciocinio": {"type": "string"},
         "nota": {"type": "integer", "enum": [0, 1, 2, 3, 4, 5]},
         "evidencia": {"type": "string"},
+        "risco_crise": {"type": "boolean"},
     },
 }
 
@@ -152,6 +191,7 @@ class InterviewState(TypedDict):
     extracted_reason: str
     extracted_evidence: str
     extraction_error: str | None
+    crisis_detected: bool
     abort_reason: str | None
     scores: dict[str, int]
     questions: dict[str, str]
@@ -278,6 +318,20 @@ def _chamar_texto_llm(
     return ""
 
 
+def detectar_crise_deterministica(agent_module: Any, texto: str) -> bool:
+    """Camada determinística prioritária para sinais de crise aguda e autoagressão."""
+    if not texto:
+        return False
+    if agent_module.detecta_risco(texto):
+        return True
+    norm = " ".join(re.sub(r"[^\w\s]", " ", agent_module._sem_acento(texto)).split())
+    if not norm:
+        return False
+    if _RE_CRISE_AGUDA.search(norm):
+        return True
+    return bool(_RE_DESESPERANCA_AGUDA.search(norm) and _RE_RUPTURA_CRISE.search(norm))
+
+
 def _extrair_nota_item(
     agent_module: Any,
     client: Any,
@@ -285,15 +339,16 @@ def _extrair_nota_item(
     fala: str,
     ultima_pergunta: str,
     contexto_item: list[str],
-) -> tuple[int | None, str, str]:
-    """Extrai nota 1..5 somente para o item atual; devolve None se resposta for vaga."""
-    if agent_module.pessoa_nao_entendeu(fala):
-        return None, "Usuário indicou que não entendeu a pergunta.", ""
+) -> tuple[int | None, str, str, bool]:
+    """Extrai nota 1..5 somente para o item atual ou sinaliza risco semântico."""
+    if len((fala or "").split()) <= 10 and agent_module.pessoa_nao_entendeu(fala):
+        return None, "Usuário indicou que não entendeu a pergunta.", "", False
 
     info = agent_module.CAMPOS_BAT[campo]
     nota: int = 0
     raciocinio = ""
     evidencia = ""
+    risco_crise = False
 
     if client is not None and hasattr(client, "conversar_json"):
         anteriores = "\n".join(f'- "{item}"' for item in contexto_item[-2:])
@@ -313,14 +368,17 @@ def _extrair_nota_item(
         except (TypeError, json.JSONDecodeError):
             dados = {}
         if isinstance(dados, dict):
+            risco_crise = bool(dados.get("risco_crise", False))
+            raciocinio = remover_think(str(dados.get("raciocinio") or ""))[:300]
+            evidencia = remover_think(str(dados.get("evidencia") or ""))[:200]
+            if risco_crise:
+                return None, raciocinio or "Sinal semântico de crise detectado.", evidencia, True
             try:
                 candidato = int(dados.get("nota", 0))
             except (TypeError, ValueError):
                 candidato = 0
             if candidato in (1, 2, 3, 4, 5):
                 nota = candidato
-            raciocinio = remover_think(str(dados.get("raciocinio") or ""))[:300]
-            evidencia = remover_think(str(dados.get("evidencia") or ""))[:200]
 
     if nota == 0:
         ancora = _parse_direct_anchor(agent_module, fala)
@@ -330,8 +388,8 @@ def _extrair_nota_item(
             raciocinio = raciocinio or "Resposta direta usando âncora da escala BAT."
 
     if nota in (1, 2, 3, 4, 5):
-        return nota, raciocinio, evidencia or fala.strip()[:160]
-    return None, raciocinio or "Resposta vaga ou sem frequência clara para o item.", ""
+        return nota, raciocinio, evidencia or fala.strip()[:160], False
+    return None, raciocinio or "Resposta vaga ou sem frequência clara para o item.", "", False
 
 
 def _gerar_pergunta_item(
@@ -356,6 +414,7 @@ def _gerar_pergunta_item(
             campo,
             (info["conta"], info["nao_confundir"]),
         )
+        current_item_index = PILLAR_ORDER.index(state["pillar"]) * 3 + state["item_index"]
         if is_opening:
             fallback = f"Olá! Obrigado por participar. {info['variantes'][0]}"
             abertura = (
@@ -363,12 +422,20 @@ def _gerar_pergunta_item(
                 "antes de fazer a pergunta."
             )
         else:
-            fallback = f"Certo, obrigado por compartilhar. {info['variantes'][0]}"
-            abertura = (
-                'Comece apenas com um breve reconhecimento neutro (ex.: "Certo, obrigado por compartilhar.") '
-                "antes de introduzir este novo tema. NÃO conecte ao assunto anterior e NÃO repita nem "
-                "reinterprete a frequência respondida anteriormente."
-            )
+            prefixo = ASKING_TRANSITION_OPENINGS[(current_item_index - 1) % len(ASKING_TRANSITION_OPENINGS)]
+            if prefixo is None:
+                fallback = info["variantes"][0]
+                abertura = (
+                    "Vá direto para a pergunta deste novo item, SEM preâmbulo, SEM frase de agradecimento, "
+                    "SEM conectar ao assunto anterior e SEM repetir ou comentar a frequência respondida anteriormente."
+                )
+            else:
+                fallback = f"{prefixo} {info['variantes'][0]}"
+                abertura = (
+                    f'Comece exatamente com o breve reconhecimento neutro "{prefixo}" antes de fazer a pergunta '
+                    "deste novo item. NÃO conecte ao assunto anterior e NÃO repita nem reinterprete a frequência "
+                    "respondida anteriormente."
+                )
         usuario = (
             f"Pilar / tema atual: {tema_pilar}\n"
             f'Item atual: "{info["item_bat"]}"\n'
@@ -432,16 +499,22 @@ def build_agent1_graph(
                 "replies": [],
                 "extraction_error": None,
                 "extracted_score": None,
+                "crisis_detected": False,
                 "abort_reason": None,
             }
         fala = str(pending).strip()
+        if detectar_crise_deterministica(agent_module, fala):
+            return {"last_user_message": fala, "crisis_detected": True}
         if agent_module._sem_acento(fala) in ("sair", "exit", "quit"):
-            return {"abort_reason": "user", "last_user_message": fala}
-        if agent_module.detecta_risco(fala):
-            return {"last_user_message": fala}
+            return {"abort_reason": "user", "last_user_message": fala, "crisis_detected": False}
         turns = state["user_turns"] + 1
         if turns > agent_module.MAX_MENSAGENS_PESSOA:
-            return {"user_turns": turns, "abort_reason": "limit", "last_user_message": fala}
+            return {
+                "user_turns": turns,
+                "abort_reason": "limit",
+                "last_user_message": fala,
+                "crisis_detected": False,
+            }
         history = list(state["history"]) + [{"role": "user", "content": fala}]
         return {
             "user_turns": turns,
@@ -449,6 +522,7 @@ def build_agent1_graph(
             "history": history,
             "extraction_error": None,
             "extracted_score": None,
+            "crisis_detected": False,
         }
 
     def route_guardrails(state: InterviewState) -> str:
@@ -458,10 +532,10 @@ def build_agent1_graph(
         if pending is None:
             return state["pillar"]
         fala = str(pending).strip()
+        if state.get("crisis_detected") or detectar_crise_deterministica(agent_module, fala):
+            return "RISK"
         if agent_module._sem_acento(fala) in ("sair", "exit", "quit"):
             return "ABORTED"
-        if agent_module.detecta_risco(fala):
-            return "RISK"
         if state["user_turns"] > agent_module.MAX_MENSAGENS_PESSOA:
             return "ABORTED"
         return "evaluate_answer"
@@ -471,7 +545,7 @@ def build_agent1_graph(
         assert campo is not None
         fala = str(state["pending_input"] or "").strip()
         try:
-            nota, raciocinio, evidencia = _extrair_nota_item(
+            nota, raciocinio, evidencia, risco_crise = _extrair_nota_item(
                 agent_module,
                 client,
                 campo,
@@ -485,16 +559,18 @@ def build_agent1_graph(
                 "extracted_reason": "",
                 "extracted_evidence": "",
                 "extraction_error": str(erro),
+                "crisis_detected": False,
             }
         return {
             "extracted_score": nota,
             "extracted_reason": raciocinio,
             "extracted_evidence": evidencia,
             "extraction_error": None,
+            "crisis_detected": risco_crise,
         }
 
     def transition_afd(state: InterviewState) -> dict[str, Any]:
-        if state.get("extraction_error"):
+        if state.get("crisis_detected") or state.get("extraction_error"):
             return {}
         campo = state["current_item"]
         assert campo is not None
@@ -551,6 +627,8 @@ def build_agent1_graph(
         }
 
     def route_after_transition(state: InterviewState) -> str:
+        if state.get("crisis_detected"):
+            return "RISK"
         if state.get("extraction_error"):
             return "ERROR"
         return state["pillar"]
@@ -676,6 +754,7 @@ def build_agent1_graph(
             "P3_COGNITIVO": "P3_COGNITIVO",
             "P4_EMOCIONAL": "P4_EMOCIONAL",
             "COMPLETED": "COMPLETED",
+            "RISK": "RISK",
             "ERROR": "ERROR",
         },
     )
@@ -726,6 +805,7 @@ class Agent1GraphSession:
             "extracted_reason": "",
             "extracted_evidence": "",
             "extraction_error": None,
+            "crisis_detected": False,
             "abort_reason": None,
             "scores": {},
             "questions": {},

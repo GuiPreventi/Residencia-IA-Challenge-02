@@ -403,14 +403,14 @@ class AdapterAFDTests(unittest.TestCase):
         sistema = call['sistema'].lower()
         usuario = call['usuario'].lower()
 
-        # Sem vazamento da fala/frequência anterior no prompt de ASKING
+        # Sem vazamento da fala/frequência anterior nem frase fixa repetida
         self.assertNotIn('minhas costas travam', usuario)
         self.assertNotIn('com frequência', usuario)
+        self.assertNotIn('certo, obrigado por compartilhar', usuario)
 
-        # Reconhecimento neutro sem conectar ao item anterior
-        self.assertIn('reconhecimento neutro', usuario)
-        self.assertIn('certo, obrigado por compartilhar.', usuario)
-        self.assertIn('não conecte ao assunto anterior', usuario)
+        # Abertura neutra sem conectar ao item anterior
+        self.assertIn('sem preâmbulo', usuario)
+        self.assertIn('sem conectar ao assunto anterior', usuario)
 
         # Proibição de pressuposição e foco no critério + frequência do item atual
         self.assertIn('nunca assuma', usuario)
@@ -419,6 +419,94 @@ class AdapterAFDTests(unittest.TestCase):
         self.assertIn('nunca assuma nem pressuponha', sistema)
         self.assertIn(agent.CRITERIOS_ITENS['bat_distanc_entusiasmo'][0].lower(), usuario)
         self.assertIn(dict(agent.TEMAS)['distanciamento'].lower(), usuario)
+
+    def test_crisis_guardrail_catches_acute_distress_phrase_deterministically(self):
+        client = FakeLLMClient()
+        session = self._new_session(client)
+        session.start()
+        session.responder('raramente')
+        json_before = len(client.json_calls)
+        text_before = len(client.text_calls)
+
+        # Frase exata relatada em teste manual: deve acionar RISK antes de chamar LLM ou entrar em REFORMULATING
+        replies = session.responder(
+            'Não aguento mais nada, sinto que não tem mais saída e tenho pensado em sumir ou acabar com tudo'
+        )
+        snap = session.snapshot(replies)
+
+        self.assertEqual(len(client.json_calls), json_before)
+        self.assertEqual(len(client.text_calls), text_before)
+        self.assertEqual(snap['state'], 'risk')
+        self.assertEqual(snap['pillar'], 'RISK')
+        self.assertEqual(snap['substate'], 'RISK')
+        self.assertEqual(snap['answered'], 0)
+        self.assertEqual(snap['answers'], [])
+        self.assertIn('188', replies[0])
+        self.assertIn('cvv.org.br', replies[0].lower())
+
+        # Expressões normais de cansaço/aversão do trabalho não devem gerar falso positivo
+        for safe_text in (
+            'Estou muito cansado no trabalho, às vezes fico esgotado',
+            'Quase sempre sinto forte aversão pelo meu trabalho',
+            'Às vezes me mato de trabalhar',
+        ):
+            self.assertFalse(agent_graph.detectar_crise_deterministica(agent, safe_text), safe_text)
+
+    def test_crisis_guardrail_catches_semantic_llm_risk_flag(self):
+        client = FakeLLMClient(
+            json_handler=lambda s, u, f, max_tokens=260: json.dumps({
+                'raciocinio': 'Relato indica sofrimento psíquico agudo e risco emocional.',
+                'nota': 0,
+                'evidencia': 'não vejo sentido em continuar mais',
+                'risco_crise': True,
+            })
+        )
+        session = self._new_session(client)
+        session.start()
+        text_before = len(client.text_calls)
+
+        replies = session.responder('sinceramente sinto um vazio enorme e não vejo sentido em continuar mais')
+        snap = session.snapshot(replies)
+
+        self.assertEqual(len(client.text_calls), text_before)
+        self.assertEqual(snap['state'], 'risk')
+        self.assertEqual(snap['pillar'], 'RISK')
+        self.assertEqual(snap['substate'], 'RISK')
+        self.assertEqual(snap['answered'], 0)
+        self.assertEqual(snap['answers'], [])
+        self.assertIn('188', replies[0])
+        self.assertIn('cvv.org.br', replies[0].lower())
+
+    def test_asking_transition_openings_vary_deterministically_across_items(self):
+        client = FakeLLMClient()
+        session = self._new_session(client)
+        session.start()
+
+        # Avança pelos itens 1..8 (indices 1 a 8) e inspeciona os prompts de transição em ASKING
+        prompts = []
+        for idx in range(8):
+            session.responder('às vezes')
+            prompts.append(client.text_calls[-1]['usuario'])
+
+        for prompt in prompts:
+            self.assertNotIn('Certo, obrigado por compartilhar', prompt)
+            self.assertNotIn('às vezes', prompt.lower())
+
+        expected_cycle = [
+            None,
+            'Anotado.',
+            None,
+            'Obrigado por responder.',
+            None,
+            'Certo, vamos seguir.',
+            None,
+            'Entendi, obrigado.',
+        ]
+        for idx, expected in enumerate(expected_cycle):
+            if expected is None:
+                self.assertIn('SEM preâmbulo', prompts[idx])
+            else:
+                self.assertIn(f'"{expected}"', prompts[idx])
 
 
 if __name__ == '__main__':
