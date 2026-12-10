@@ -1,0 +1,738 @@
+"""Autômato Finito Determinístico (AFD) do Agente 1 baseado em LangGraph.
+
+Conduz a entrevista BAT-12 pelos 4 pilares em sequência determinística
+(P1_EXAUSTAO -> P2_DISTANCIAMENTO -> P3_COGNITIVO -> P4_EMOCIONAL -> COMPLETED),
+com subestados ASKING e REFORMULATING por item, sem pulo de itens e sem
+inventar notas. Reutiliza catálogo, clientes LLM, rubricas e detecta_risco de
+``backend/agent1_source/agente1.py``.
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from typing import Any, TypedDict
+
+from langgraph.checkpoint.memory import MemorySaver
+from langgraph.graph import END, START, StateGraph
+
+PILLAR_ORDER = (
+    "P1_EXAUSTAO",
+    "P2_DISTANCIAMENTO",
+    "P3_COGNITIVO",
+    "P4_EMOCIONAL",
+)
+
+PILLAR_CONFIG: dict[str, dict[str, Any]] = {
+    "P1_EXAUSTAO": {
+        "dimension": "exaustao",
+        "db_name": "Exaustão",
+        "label": "Exaustão",
+        "items": (
+            "bat_exaustao_mental",
+            "bat_exaustao_energia",
+            "bat_exaustao_fisica",
+        ),
+        "next": "P2_DISTANCIAMENTO",
+    },
+    "P2_DISTANCIAMENTO": {
+        "dimension": "distanciamento",
+        "db_name": "Distanciamento Mental",
+        "label": "Distanciamento Mental",
+        "items": (
+            "bat_distanc_entusiasmo",
+            "bat_distanc_aversao",
+            "bat_distanc_pessimismo",
+        ),
+        "next": "P3_COGNITIVO",
+    },
+    "P3_COGNITIVO": {
+        "dimension": "controle_cognitivo",
+        "db_name": "Prejuízo Cognitivo",
+        "label": "Prejuízo Cognitivo",
+        "items": (
+            "bat_cog_foco",
+            "bat_cog_concentracao",
+            "bat_cog_erros",
+        ),
+        "next": "P4_EMOCIONAL",
+    },
+    "P4_EMOCIONAL": {
+        "dimension": "controle_emocional",
+        "db_name": "Prejuízo Emocional",
+        "label": "Prejuízo Emocional",
+        "items": (
+            "bat_emo_controle",
+            "bat_emo_reconhecer",
+            "bat_emo_exagero",
+        ),
+        "next": "COMPLETED",
+    },
+}
+
+TERMINAL_PILLARS = ("COMPLETED", "ABORTED", "RISK", "ERROR")
+BAT_ANCHORS_TEXT = "nunca, raramente, às vezes, frequentemente ou sempre"
+REQUIRED_ANCHOR_TOKENS = ("nunca", "raramente", "as vezes", "frequentemente", "sempre")
+
+DIRECT_ANCHOR_MAP = {
+    "1": 1,
+    "nunca": 1,
+    "2": 2,
+    "raramente": 2,
+    "quase nunca": 2,
+    "3": 3,
+    "as vezes": 3,
+    "algumas vezes": 3,
+    "4": 4,
+    "frequentemente": 4,
+    "com frequencia": 4,
+    "muitas vezes": 4,
+    "5": 5,
+    "sempre": 5,
+    "todo dia": 5,
+    "todos os dias": 5,
+}
+
+ABORT_USER_MESSAGE = "Tudo bem, vamos encerrar. Nada foi guardado. Obrigado pelo seu tempo!"
+ALREADY_CLOSED_MESSAGE = "Esta conversa já foi encerrada. Para começar outra, abra uma nova conversa."
+
+EXTRACTOR_SYSTEM_PROMPT = """Você é um avaliador rigoroso de entrevistas do questionário BAT-12 em português do Brasil.
+Você recebe APENAS UM item do BAT-12, a última pergunta feita pelo assistente e a fala da pessoa.
+Sua única tarefa é verificar se a fala da pessoa permite atribuir uma frequência de 1 a 5 para ESTE item específico.
+
+Escala BAT:
+- 1 = nunca
+- 2 = raramente
+- 3 = algumas vezes / às vezes
+- 4 = com frequência / frequentemente
+- 5 = sempre
+- 0 = resposta vaga, sem frequência, apenas intensidade ("muito cansado", "demais"), dúvida ("não sei"), pedido para pular, ou fora do assunto deste item.
+
+{rubrica}
+
+Regras críticas:
+- NUNCA invente nota nem chute frequência quando ela não estiver clara na fala.
+- Se a pessoa respondeu apenas com intensidade, emoção genérica, pedido de explicação ou recusa ("prefiro pular", "não quero responder"), devolva nota 0.
+- Todos os itens descrevem um PROBLEMA: se a pessoa nega claramente o problema ou diz que está tudo bem neste ponto ("nunca sinto isso", "me concentro tranquilo"), a nota é 1 (ou 2 se acontecer raramente).
+- Em "evidencia", copie o trecho exato da fala da pessoa que embasa a nota (ou "" se nota = 0).
+- Em "raciocinio", explique em 1 ou 2 frases curtas."""
+
+EXTRACTOR_SCHEMA = {
+    "type": "object",
+    "required": ["raciocinio", "nota", "evidencia"],
+    "properties": {
+        "raciocinio": {"type": "string"},
+        "nota": {"type": "integer", "enum": [0, 1, 2, 3, 4, 5]},
+        "evidencia": {"type": "string"},
+    },
+}
+
+QUESTION_SYSTEM_PROMPT = """Você conduz uma conversa empática e objetiva em português do Brasil sobre bem-estar no trabalho (questionário BAT-12).
+Regras obrigatórias:
+- Faça exatamente UMA pergunta curta (máximo 2 frases curtas) focada exclusivamente no item informado.
+- Nunca mencione nomes técnicos de campos (como bat_exaustao_mental), pontuações, notas ou códigos internos.
+- Nunca diga que a pessoa pode pular o item e nunca invente ou comente notas.
+- Mantenha tom acolhedor, natural e direto."""
+
+
+class InterviewState(TypedDict):
+    pillar: str
+    substate: str
+    item_index: int
+    current_item: str | None
+    reformulation_count: int
+    user_turns: int
+    pending_input: str | None
+    last_question: str
+    last_user_message: str
+    item_context_answers: list[str]
+    extracted_score: int | None
+    extracted_reason: str
+    extracted_evidence: str
+    extraction_error: str | None
+    abort_reason: str | None
+    scores: dict[str, int]
+    questions: dict[str, str]
+    user_answers: dict[str, str]
+    justifications: dict[str, str]
+    history: list[dict[str, str]]
+    replies: list[str]
+    terminal_state: str
+
+
+def _validar_catalogo_pilares(agent_module: Any) -> None:
+    """Garante que os 4 pilares cobrem exatamente os 12 itens de CAMPOS_BAT."""
+    itens_afd = [item for pilar in PILLAR_ORDER for item in PILLAR_CONFIG[pilar]["items"]]
+    if len(itens_afd) != 12 or set(itens_afd) != set(agent_module.CAMPOS_BAT):
+        raise ValueError("Catálogo dos pilares do AFD diverge de CAMPOS_BAT.")
+
+
+def _parse_direct_anchor(agent_module: Any, fala: str) -> int | None:
+    """Converte resposta curta exata de âncora BAT para nota 1..5 sem inventar."""
+    norm = agent_module._normalizar(fala or "")
+    if not norm or len(norm.split()) > 4:
+        return None
+    return DIRECT_ANCHOR_MAP.get(norm)
+
+
+def _contem_ancoras_bat(agent_module: Any, texto: str) -> bool:
+    """Verifica se a pergunta oferece explicitamente todas as âncoras de frequência do BAT."""
+    if "?" not in (texto or ""):
+        return False
+    norm = agent_module._normalizar(texto)
+    return all(token in norm for token in REQUIRED_ANCHOR_TOKENS)
+
+
+def _chamar_texto_llm(
+    agent_module: Any,
+    client: Any,
+    sistema: str,
+    usuario: str,
+    max_tokens: int = 220,
+) -> str:
+    """Executa geração de texto sem tool-calling usando os clientes locais do projeto."""
+    if client is None:
+        return ""
+    if hasattr(client, "conversar_texto"):
+        raw = client.conversar_texto(sistema, usuario, max_tokens=max_tokens)
+        return agent_module.limpar_texto_modelo(agent_module._limpar_think(str(raw or "")))
+    if isinstance(client, agent_module.ClienteOpenAI):
+        corpo = {
+            "model": client.modelo,
+            "messages": [
+                {"role": "system", "content": sistema},
+                {"role": "user", "content": usuario},
+            ],
+            "temperature": 0.5,
+            "max_tokens": max_tokens,
+            "chat_template_kwargs": {"enable_thinking": False},
+        }
+        resp = client._post("/chat/completions", corpo)
+        msg = ((resp.get("choices") or [{}])[0]).get("message") or {}
+        texto = agent_module._limpar_think(msg.get("content") or "")
+        return agent_module.limpar_texto_modelo(texto)
+    if isinstance(client, agent_module.ClienteLocal):
+        eh_qwen3 = any(nome in client.modelo.lower() for nome in ("qwen3", "bonsai"))
+        sistema_final = f"{sistema}\n/no_think" if eh_qwen3 else sistema
+        corpo: dict[str, Any] = {
+            "model": client.modelo,
+            "messages": [
+                {"role": "system", "content": sistema_final},
+                {"role": "user", "content": usuario},
+            ],
+            "stream": False,
+            "options": {
+                "num_ctx": agent_module.CONTEXTO_LOCAL,
+                "temperature": 0.5,
+                "num_predict": max_tokens,
+            },
+        }
+        if eh_qwen3:
+            corpo["think"] = False
+        resp = client._post("/api/chat", corpo)
+        texto = ((resp.get("message") or {}).get("content")) or ""
+        if "</think>" in texto:
+            texto = texto.rsplit("</think>", 1)[-1].lstrip()
+        return agent_module.limpar_texto_modelo(texto)
+    if hasattr(client, "messages") and hasattr(client.messages, "create"):
+        resp = client.messages.create(
+            model=getattr(agent_module, "MODELO_LOCAL", None),
+            max_tokens=max_tokens,
+            system=sistema,
+            tools=[],
+            messages=[{"role": "user", "content": usuario}],
+        )
+        partes = [b.text.strip() for b in getattr(resp, "content", []) if getattr(b, "type", "") == "text" and b.text.strip()]
+        return agent_module.limpar_texto_modelo("\n".join(partes))
+    return ""
+
+
+def _extrair_nota_item(
+    agent_module: Any,
+    client: Any,
+    campo: str,
+    fala: str,
+    ultima_pergunta: str,
+    contexto_item: list[str],
+) -> tuple[int | None, str, str]:
+    """Extrai nota 1..5 somente para o item atual; devolve None se resposta for vaga."""
+    if agent_module.pessoa_nao_entendeu(fala):
+        return None, "Usuário indicou que não entendeu a pergunta.", ""
+
+    info = agent_module.CAMPOS_BAT[campo]
+    nota: int = 0
+    raciocinio = ""
+    evidencia = ""
+
+    if client is not None and hasattr(client, "conversar_json"):
+        anteriores = "\n".join(f'- "{item}"' for item in contexto_item[-2:])
+        bloco_contexto = f"\nFalas anteriores sobre este mesmo item:\n{anteriores}\n" if anteriores else ""
+        usuario = (
+            f'ITEM ATUAL: "{info["item_bat"]}"\n'
+            f'Conta para este item: {info["conta"]}\n'
+            f'Não confundir com: {info["nao_confundir"]}\n\n'
+            f'ÚLTIMA PERGUNTA DO ASSISTENTE: "{ultima_pergunta}"'
+            f"{bloco_contexto}\n"
+            f'RESPOSTA ATUAL DA PESSOA: "{fala}"'
+        )
+        sistema = EXTRACTOR_SYSTEM_PROMPT.format(rubrica=agent_module.RUBRICA_NOTA)
+        raw = client.conversar_json(sistema, usuario, EXTRACTOR_SCHEMA, max_tokens=260)
+        try:
+            dados = json.loads(raw)
+        except (TypeError, json.JSONDecodeError):
+            dados = {}
+        if isinstance(dados, dict):
+            try:
+                candidato = int(dados.get("nota", 0))
+            except (TypeError, ValueError):
+                candidato = 0
+            if candidato in (1, 2, 3, 4, 5):
+                nota = candidato
+            raciocinio = str(dados.get("raciocinio") or "").strip()[:300]
+            evidencia = str(dados.get("evidencia") or "").strip()[:200]
+
+    if nota == 0:
+        ancora = _parse_direct_anchor(agent_module, fala)
+        if ancora is not None:
+            nota = ancora
+            evidencia = fala.strip()[:200]
+            raciocinio = raciocinio or "Resposta direta usando âncora da escala BAT."
+
+    if nota in (1, 2, 3, 4, 5):
+        return nota, raciocinio, evidencia or fala.strip()[:160]
+    return None, raciocinio or "Resposta vaga ou sem frequência clara para o item.", ""
+
+
+def _gerar_pergunta_item(
+    agent_module: Any,
+    client: Any,
+    state: InterviewState,
+) -> str:
+    """Gera a próxima pergunta de acordo com o subestado (ASKING ou REFORMULATING)."""
+    campo = state["current_item"]
+    assert campo is not None
+    info = agent_module.CAMPOS_BAT[campo]
+    substate = state["substate"]
+    ref_count = state["reformulation_count"]
+    is_opening = state["pillar"] == "P1_EXAUSTAO" and state["item_index"] == 0 and substate == "ASKING" and not state["history"]
+
+    if substate == "ASKING":
+        fallback = info["variantes"][0]
+        if is_opening:
+            fallback = f"Olá! Obrigado por participar. {fallback}"
+        ponte = (
+            f'A pessoa acabou de dizer: "{state["last_user_message"]}". Faça uma ponte curta e natural sem repetir a fala inteira.'
+            if state["last_user_message"]
+            else "Esta é a primeira pergunta da conversa: faça um cumprimento breve e acolhedor antes da pergunta."
+        )
+        usuario = (
+            f'Objetivo: perguntar de forma aberta e natural sobre o item "{info["item_bat"]}" '
+            f'(o que conta: {info["conta"]}).\n'
+            f'Exemplo de abordagem: "{info["variantes"][0]}"\n'
+            f"{ponte}\n"
+            "Não liste opções de escala ainda. Faça apenas 1 pergunta."
+        )
+        texto = _chamar_texto_llm(agent_module, client, QUESTION_SYSTEM_PROMPT, usuario)
+        return texto if "?" in texto else fallback
+
+    if ref_count <= 1:
+        fallback = f'Entendi. Pensando na sua última semana de trabalho, {info["variantes"][1][0].lower()}{info["variantes"][1][1:]}'
+        usuario = (
+            f'A pessoa respondeu de forma vaga ou não entendeu a pergunta anterior ("{state["last_question"]}").\n'
+            f'Última resposta dela: "{state["last_user_message"]}".\n'
+            f'Item atual: "{info["item_bat"]}" (o que conta: {info["conta"]}).\n'
+            "Reformule a pergunta com palavras bem diferentes e traga um exemplo concreto do cotidiano "
+            "(ex.: pensando na sua rotina desta última semana). Ainda NÃO liste a escala numérica. "
+            "Faça apenas 1 pergunta."
+        )
+        texto = _chamar_texto_llm(agent_module, client, QUESTION_SYSTEM_PROMPT, usuario)
+        return texto if "?" in texto else fallback
+
+    tema_freq = agent_module.TEMA_FREQUENCIA[campo]
+    fallback_ancoras = (
+        f"Para eu registrar direitinho: {tema_freq} acontece "
+        f"{BAT_ANCHORS_TEXT}?"
+    )
+    usuario = (
+        f'Esta já é a {ref_count}ª tentativa de reformulação para o mesmo item: "{info["item_bat"]}".\n'
+        f'Última resposta da pessoa: "{state["last_user_message"]}".\n'
+        "Faça uma pergunta bem direta e clara oferecendo explicitamente TODAS as 5 âncoras de frequência do BAT: "
+        '"nunca", "raramente", "às vezes", "frequentemente" e "sempre". '
+        "Faça apenas 1 pergunta."
+    )
+    texto = _chamar_texto_llm(agent_module, client, QUESTION_SYSTEM_PROMPT, usuario)
+    return texto if _contem_ancoras_bat(agent_module, texto) else fallback_ancoras
+
+
+def build_agent1_graph(
+    agent_module: Any,
+    client: Any,
+    checkpointer: Any = None,
+):
+    """Constrói e compila o StateGraph do AFD para a entrevista BAT-12."""
+    _validar_catalogo_pilares(agent_module)
+
+    def check_guardrails(state: InterviewState) -> dict[str, Any]:
+        if state["pillar"] in TERMINAL_PILLARS:
+            return {"replies": [ALREADY_CLOSED_MESSAGE], "pending_input": None}
+        pending = state.get("pending_input")
+        if pending is None:
+            return {
+                "replies": [],
+                "extraction_error": None,
+                "extracted_score": None,
+                "abort_reason": None,
+            }
+        fala = str(pending).strip()
+        if agent_module._sem_acento(fala) in ("sair", "exit", "quit"):
+            return {"abort_reason": "user", "last_user_message": fala}
+        if agent_module.detecta_risco(fala):
+            return {"last_user_message": fala}
+        turns = state["user_turns"] + 1
+        if turns > agent_module.MAX_MENSAGENS_PESSOA:
+            return {"user_turns": turns, "abort_reason": "limit", "last_user_message": fala}
+        history = list(state["history"]) + [{"role": "user", "content": fala}]
+        return {
+            "user_turns": turns,
+            "last_user_message": fala,
+            "history": history,
+            "extraction_error": None,
+            "extracted_score": None,
+        }
+
+    def route_guardrails(state: InterviewState) -> str:
+        if state["pillar"] in TERMINAL_PILLARS:
+            return END
+        pending = state.get("pending_input")
+        if pending is None:
+            return state["pillar"]
+        fala = str(pending).strip()
+        if agent_module._sem_acento(fala) in ("sair", "exit", "quit"):
+            return "ABORTED"
+        if agent_module.detecta_risco(fala):
+            return "RISK"
+        if state["user_turns"] > agent_module.MAX_MENSAGENS_PESSOA:
+            return "ABORTED"
+        return "evaluate_answer"
+
+    def evaluate_answer(state: InterviewState) -> dict[str, Any]:
+        campo = state["current_item"]
+        assert campo is not None
+        fala = str(state["pending_input"] or "").strip()
+        try:
+            nota, raciocinio, evidencia = _extrair_nota_item(
+                agent_module,
+                client,
+                campo,
+                fala,
+                state["last_question"],
+                state["item_context_answers"],
+            )
+        except agent_module.ErroModelo as erro:
+            return {
+                "extracted_score": None,
+                "extracted_reason": "",
+                "extracted_evidence": "",
+                "extraction_error": str(erro),
+            }
+        return {
+            "extracted_score": nota,
+            "extracted_reason": raciocinio,
+            "extracted_evidence": evidencia,
+            "extraction_error": None,
+        }
+
+    def transition_afd(state: InterviewState) -> dict[str, Any]:
+        if state.get("extraction_error"):
+            return {}
+        campo = state["current_item"]
+        assert campo is not None
+        nota = state.get("extracted_score")
+        if nota in (1, 2, 3, 4, 5):
+            scores = dict(state["scores"])
+            questions = dict(state["questions"])
+            user_answers = dict(state["user_answers"])
+            justifications = dict(state["justifications"])
+
+            scores[campo] = int(nota)
+            questions[campo] = (state["last_question"] or "").strip() or agent_module.CAMPOS_BAT[campo]["item_bat"]
+            user_answers[campo] = state["last_user_message"].strip()
+            evidencia = state.get("extracted_evidence") or state["last_user_message"].strip()
+            raciocinio = state.get("extracted_reason") or ""
+            justificativa = f'"{evidencia}" | avaliador: {raciocinio}' if raciocinio else f'"{evidencia}"'
+            justifications[campo] = justificativa[:500]
+
+            pillar = state["pillar"]
+            items = PILLAR_CONFIG[pillar]["items"]
+            next_index = state["item_index"] + 1
+            if next_index < len(items):
+                next_pillar = pillar
+                next_item: str | None = items[next_index]
+                next_substate = "ASKING"
+            else:
+                next_pillar = PILLAR_CONFIG[pillar]["next"]
+                next_index = 0
+                if next_pillar == "COMPLETED":
+                    next_item = None
+                    next_substate = "DONE"
+                else:
+                    next_item = PILLAR_CONFIG[next_pillar]["items"][0]
+                    next_substate = "ASKING"
+
+            return {
+                "pillar": next_pillar,
+                "substate": next_substate,
+                "item_index": next_index,
+                "current_item": next_item,
+                "reformulation_count": 0,
+                "item_context_answers": [],
+                "scores": scores,
+                "questions": questions,
+                "user_answers": user_answers,
+                "justifications": justifications,
+            }
+
+        contexto = list(state["item_context_answers"]) + [state["last_user_message"]]
+        return {
+            "substate": "REFORMULATING",
+            "reformulation_count": state["reformulation_count"] + 1,
+            "item_context_answers": contexto,
+        }
+
+    def route_after_transition(state: InterviewState) -> str:
+        if state.get("extraction_error"):
+            return "ERROR"
+        return state["pillar"]
+
+    def make_pillar_node(pillar_name: str):
+        def _pillar_node(state: InterviewState) -> dict[str, Any]:
+            try:
+                pergunta = _gerar_pergunta_item(agent_module, client, state)
+            except agent_module.ErroModelo as erro:
+                return {"extraction_error": str(erro), "replies": []}
+            history = list(state["history"]) + [{"role": "assistant", "content": pergunta}]
+            return {
+                "last_question": pergunta,
+                "history": history,
+                "replies": [pergunta],
+                "pending_input": None,
+                "terminal_state": "active",
+            }
+
+        _pillar_node.__name__ = f"node_{pillar_name.lower()}"
+        return _pillar_node
+
+    def route_after_pillar(state: InterviewState) -> str:
+        if state.get("extraction_error"):
+            return "ERROR"
+        return END
+
+    def node_completed(state: InterviewState) -> dict[str, Any]:
+        msg = agent_module.MENSAGEM_DESPEDIDA.strip()
+        history = list(state["history"]) + [{"role": "assistant", "content": msg}]
+        return {
+            "pillar": "COMPLETED",
+            "substate": "DONE",
+            "current_item": None,
+            "history": history,
+            "replies": [msg],
+            "pending_input": None,
+            "terminal_state": "completed",
+        }
+
+    def node_aborted(state: InterviewState) -> dict[str, Any]:
+        msg = (
+            agent_module.MENSAGEM_LIMITE.strip()
+            if state.get("abort_reason") == "limit"
+            else ABORT_USER_MESSAGE
+        )
+        return {
+            "pillar": "ABORTED",
+            "substate": "ABORTED",
+            "current_item": None,
+            "scores": {},
+            "questions": {},
+            "user_answers": {},
+            "justifications": {},
+            "replies": [msg],
+            "pending_input": None,
+            "terminal_state": "cancelled",
+        }
+
+    def node_risk(state: InterviewState) -> dict[str, Any]:
+        return {
+            "pillar": "RISK",
+            "substate": "RISK",
+            "current_item": None,
+            "scores": {},
+            "questions": {},
+            "user_answers": {},
+            "justifications": {},
+            "replies": [agent_module.MENSAGEM_RISCO_GRAVE.strip()],
+            "pending_input": None,
+            "terminal_state": "risk",
+        }
+
+    def node_error(state: InterviewState) -> dict[str, Any]:
+        detalhe = state.get("extraction_error") or "erro de comunicação com o modelo"
+        msg = agent_module.MENSAGEM_ERRO_TECNICO.format(erro=detalhe).strip()
+        return {
+            "pillar": "ERROR",
+            "substate": "ERROR",
+            "current_item": None,
+            "scores": {},
+            "questions": {},
+            "user_answers": {},
+            "justifications": {},
+            "replies": [msg],
+            "pending_input": None,
+            "terminal_state": "error",
+        }
+
+    builder = StateGraph(InterviewState)
+    builder.add_node("check_guardrails", check_guardrails)
+    builder.add_node("evaluate_answer", evaluate_answer)
+    builder.add_node("transition_afd", transition_afd)
+    for pillar_name in PILLAR_ORDER:
+        builder.add_node(pillar_name, make_pillar_node(pillar_name))
+    builder.add_node("COMPLETED", node_completed)
+    builder.add_node("ABORTED", node_aborted)
+    builder.add_node("RISK", node_risk)
+    builder.add_node("ERROR", node_error)
+
+    builder.add_edge(START, "check_guardrails")
+    builder.add_conditional_edges(
+        "check_guardrails",
+        route_guardrails,
+        {
+            "P1_EXAUSTAO": "P1_EXAUSTAO",
+            "P2_DISTANCIAMENTO": "P2_DISTANCIAMENTO",
+            "P3_COGNITIVO": "P3_COGNITIVO",
+            "P4_EMOCIONAL": "P4_EMOCIONAL",
+            "evaluate_answer": "evaluate_answer",
+            "ABORTED": "ABORTED",
+            "RISK": "RISK",
+            END: END,
+        },
+    )
+    builder.add_edge("evaluate_answer", "transition_afd")
+    builder.add_conditional_edges(
+        "transition_afd",
+        route_after_transition,
+        {
+            "P1_EXAUSTAO": "P1_EXAUSTAO",
+            "P2_DISTANCIAMENTO": "P2_DISTANCIAMENTO",
+            "P3_COGNITIVO": "P3_COGNITIVO",
+            "P4_EMOCIONAL": "P4_EMOCIONAL",
+            "COMPLETED": "COMPLETED",
+            "ERROR": "ERROR",
+        },
+    )
+    for pillar_name in PILLAR_ORDER:
+        builder.add_conditional_edges(
+            pillar_name,
+            route_after_pillar,
+            {"ERROR": "ERROR", END: END},
+        )
+    for terminal_node in TERMINAL_PILLARS:
+        builder.add_edge(terminal_node, END)
+
+    return builder.compile(checkpointer=checkpointer or MemorySaver())
+
+
+class Agent1GraphSession:
+    """Fachada com memória em checkpoint LangGraph para o worker JSON-lines."""
+
+    def __init__(
+        self,
+        agent_module: Any,
+        client: Any,
+        public_id: str | None = None,
+        team_name: str | None = None,
+    ) -> None:
+        self.agent = agent_module
+        self.client = client
+        self.public_id = public_id or uuid.uuid4().hex
+        self.team_name = team_name or agent_module.EQUIPE_NAO_INFORMADA
+        self.checkpointer = MemorySaver()
+        self.graph = build_agent1_graph(agent_module, client, checkpointer=self.checkpointer)
+        self._config = {"configurable": {"thread_id": self.public_id}}
+        self._started = False
+
+    def _initial_state(self) -> InterviewState:
+        return {
+            "pillar": "P1_EXAUSTAO",
+            "substate": "ASKING",
+            "item_index": 0,
+            "current_item": PILLAR_CONFIG["P1_EXAUSTAO"]["items"][0],
+            "reformulation_count": 0,
+            "user_turns": 0,
+            "pending_input": None,
+            "last_question": "",
+            "last_user_message": "",
+            "item_context_answers": [],
+            "extracted_score": None,
+            "extracted_reason": "",
+            "extracted_evidence": "",
+            "extraction_error": None,
+            "abort_reason": None,
+            "scores": {},
+            "questions": {},
+            "user_answers": {},
+            "justifications": {},
+            "history": [],
+            "replies": [],
+            "terminal_state": "active",
+        }
+
+    @property
+    def state(self) -> dict[str, Any]:
+        snapshot = self.graph.get_state(self._config)
+        return dict(snapshot.values) if snapshot and snapshot.values else {}
+
+    def start(self) -> list[str]:
+        result = self.graph.invoke(self._initial_state(), config=self._config)
+        self._started = True
+        return list(result.get("replies") or [])
+
+    def responder(self, fala: str) -> list[str]:
+        if not self._started:
+            raise ValueError("Conversa não iniciada.")
+        result = self.graph.invoke({"pending_input": str(fala or "")}, config=self._config)
+        return list(result.get("replies") or [])
+
+    def snapshot(self, replies: list[str] | None = None) -> dict[str, Any]:
+        st = self.state
+        state_name = st.get("terminal_state", "active")
+        scores: dict[str, int] = dict(st.get("scores") or {})
+        questions: dict[str, str] = dict(st.get("questions") or {})
+        user_answers: dict[str, str] = dict(st.get("user_answers") or {})
+        justifications: dict[str, str] = dict(st.get("justifications") or {})
+
+        answers = [
+            {
+                "key": key,
+                "nota": note,
+                "pergunta": str(questions.get(key) or "")[:2000],
+                "resposta": str(user_answers.get(key) or "")[:2000],
+                "justificativa": str(justifications.get(key) or "")[:2000],
+            }
+            for key, note in scores.items()
+        ]
+        errors = {
+            self.agent.PILAR_DO_BANCO.get(d): self.agent.calcular_margem_erro(
+                [n for k, n in scores.items() if self.agent.CAMPOS_BAT[k]["dimensao"] == d]
+            )
+            for d, _ in self.agent.TEMAS
+        }
+        return {
+            "state": state_name,
+            "messages": list(replies if replies is not None else st.get("replies") or []),
+            "answered": len(answers),
+            "answers": answers if state_name == "completed" else [],
+            "errors": errors,
+            "errorGeneral": self.agent.calcular_margem_erro(list(scores.values())),
+            "pillar": st.get("pillar"),
+            "substate": st.get("substate"),
+            "currentItem": st.get("current_item"),
+        }

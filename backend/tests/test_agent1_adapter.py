@@ -1,70 +1,334 @@
-import contextlib
 import importlib.util
-import io
 import json
 from pathlib import Path
 import unittest
+from unittest import mock
 
-ROOT=Path(__file__).resolve().parents[1]
-spec=importlib.util.spec_from_file_location('web_agent1_adapter',ROOT/'agent1_worker.py')
-adapter=importlib.util.module_from_spec(spec)
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location('web_agent1_adapter', ROOT / 'agent1_worker.py')
+adapter = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(adapter)
-agent=adapter.agent
+agent = adapter.agent
+agent_graph = adapter.agent_graph
 
-class AdapterTests(unittest.TestCase):
+
+class FakeLLMClient:
+    """Cliente LLM determinístico em memória para testar o AFD sem rede."""
+
+    def __init__(self, json_handler=None, text_handler=None):
+        self.json_handler = json_handler or self._default_json
+        self.text_handler = text_handler or self._default_text
+        self.json_calls = []
+        self.text_calls = []
+
+    @staticmethod
+    def _default_json(sistema, usuario, formato, max_tokens=260):
+        lower = usuario.lower()
+        for phrase, score in (
+            ('sempre', 5),
+            ('todo dia', 5),
+            ('com frequencia', 4),
+            ('com frequência', 4),
+            ('frequentemente', 4),
+            ('algumas vezes', 3),
+            ('às vezes', 3),
+            ('as vezes', 3),
+            ('raramente', 2),
+            ('nunca', 1),
+        ):
+            if f'resposta atual da pessoa: "{phrase}"' in lower or phrase in lower.split('resposta atual da pessoa:')[-1]:
+                return json.dumps({
+                    'raciocinio': f'Frequência "{phrase}" informada claramente.',
+                    'nota': score,
+                    'evidencia': phrase,
+                })
+        return json.dumps({
+            'raciocinio': 'Resposta vaga, sem frequência clara.',
+            'nota': 0,
+            'evidencia': '',
+        })
+
+    @staticmethod
+    def _default_text(sistema, usuario, max_tokens=220):
+        if 'todas as 5 âncoras' in usuario.lower():
+            return 'Para ficar claro: isso acontece nunca, raramente, às vezes, frequentemente ou sempre?'
+        if 'reformule a pergunta' in usuario.lower():
+            return 'Pensando na sua última semana no trabalho, como você percebeu isso na rotina?'
+        return 'Como você tem se sentido em relação a isso no seu trabalho ultimamente?'
+
+    def conversar_json(self, sistema, usuario, formato, max_tokens=260):
+        self.json_calls.append({'sistema': sistema, 'usuario': usuario, 'max_tokens': max_tokens})
+        return self.json_handler(sistema, usuario, formato, max_tokens)
+
+    def conversar_texto(self, sistema, usuario, max_tokens=220):
+        self.text_calls.append({'sistema': sistema, 'usuario': usuario, 'max_tokens': max_tokens})
+        return self.text_handler(sistema, usuario, max_tokens)
+
+
+class AdapterAFDTests(unittest.TestCase):
     def setUp(self):
-        adapter.context={'publicId':'NKS-'+'A'*32,'teamId':None}
+        adapter.context = {'publicId': 'NKS-' + 'A' * 32, 'teamId': None}
+        adapter.conversation = None
 
-    def test_original_catalog_and_public_identifier(self):
-        catalog=json.loads((ROOT/'agent1-items.json').read_text(encoding='utf-8'))
-        self.assertEqual(set(catalog),set(agent.CAMPOS))
-        for key,item in catalog.items():
-            self.assertEqual(item['pergunta'],agent.CAMPOS[key]['item_bat'])
-        session=agent.Sessao('',None)
-        self.assertEqual(session.id,adapter.context['publicId'])
+    def _new_session(self, client=None):
+        return agent_graph.Agent1GraphSession(
+            agent,
+            client or FakeLLMClient(),
+            public_id=adapter.context['publicId'],
+            team_name='Equipe Teste',
+        )
 
-    def test_frequency_validation_and_missing_items(self):
-        session=agent.Sessao('',None)
-        self.assertEqual(len(session.faltando()),12)
-        session.falas_pessoa=['Conversa de teste','Sempre termino o expediente mentalmente exausto']
-        session.ultima_fala_assistente='Como anda o cansaço mental no trabalho?'
-        with contextlib.redirect_stdout(io.StringIO()):
-            session.executar_ferramenta('registrar_campo',{'campo':'bat_exaustao_mental','valor':2,'justificativa':'"Sempre termino o expediente mentalmente exausto"'})
-        self.assertEqual(session.valores['bat_exaustao_mental'],5)
-        self.assertEqual(len(session.faltando()),11)
-        self.assertIn('Ainda não dá',session.executar_ferramenta('finalizar_coleta',{}))
-        self.assertFalse(session.concluida)
-
-    def test_adapter_finalization_cannot_write_or_create_users(self):
-        session=agent.Sessao('',None)
-        session.valores={key:3 for key in agent.CAMPOS}
-        with contextlib.redirect_stdout(io.StringIO()):
-            session.executar_ferramenta('finalizar_coleta',{})
-        self.assertTrue(session.concluida)
-        self.assertIsNone(session.id_avaliacao)
+    def test_catalog_and_blocked_persistence(self):
+        catalog = json.loads((ROOT / 'agent1-items.json').read_text(encoding='utf-8'))
+        afd_items = [item for p in agent_graph.PILLAR_ORDER for item in agent_graph.PILLAR_CONFIG[p]['items']]
+        self.assertEqual(len(afd_items), 12)
+        self.assertEqual(set(catalog), set(afd_items))
+        self.assertEqual(set(catalog), set(agent.CAMPOS_BAT))
+        for p in agent_graph.PILLAR_ORDER:
+            self.assertEqual(len(agent_graph.PILLAR_CONFIG[p]['items']), 3)
         with self.assertRaises(RuntimeError):
-            agent.criar_usuario('cannot-create','password')
+            agent.criar_usuario('cannot-create', 'password')
 
-    def test_snapshot_returns_explainability_for_each_item(self):
-        session=agent.Sessao('',None)
-        session.valores={key:3 for key in agent.CAMPOS}
-        session.perguntas_feitas={key:'Pergunta feita' for key in agent.CAMPOS}
-        session.respostas_usuario={key:'Algumas vezes' for key in agent.CAMPOS}
-        session.justificativas={key:'"Algumas vezes"' for key in agent.CAMPOS}
-        session.concluida=True
-        adapter.conversation=type('Conversa',(),{'sessao':session,'encerrada':False})()
-        result=adapter.snapshot([])
-        self.assertEqual(result['state'],'completed')
-        self.assertEqual(len(result['answers']),12)
-        first=result['answers'][0]
-        self.assertEqual((first['pergunta'],first['resposta'],first['justificativa']),('Pergunta feita','Algumas vezes','"Algumas vezes"'))
+    def test_langgraph_state_topology(self):
+        graph = agent_graph.build_agent1_graph(agent, FakeLLMClient())
+        nodes = set(graph.get_graph().nodes)
+        expected = {
+            'check_guardrails',
+            'evaluate_answer',
+            'transition_afd',
+            'P1_EXAUSTAO',
+            'P2_DISTANCIAMENTO',
+            'P3_COGNITIVO',
+            'P4_EMOCIONAL',
+            'COMPLETED',
+            'ABORTED',
+            'RISK',
+            'ERROR',
+        }
+        self.assertTrue(expected.issubset(nodes), f'Nós ausentes: {expected - nodes}')
 
-    def test_risk_clears_collected_scores(self):
-        session=agent.Sessao('',None)
-        session.valores={'bat_exaustao_mental':3}
-        session.encerrar_por_risco()
-        self.assertTrue(session.encerrada_por_risco)
-        self.assertEqual(session.valores,{})
+    def test_start_initializes_p1_asking(self):
+        session = self._new_session()
+        replies = session.start()
+        snap = session.snapshot(replies)
+        self.assertEqual(snap['state'], 'active')
+        self.assertEqual(snap['pillar'], 'P1_EXAUSTAO')
+        self.assertEqual(snap['substate'], 'ASKING')
+        self.assertEqual(snap['currentItem'], 'bat_exaustao_mental')
+        self.assertEqual(snap['answered'], 0)
+        self.assertEqual(len(replies), 1)
+        self.assertIn('?', replies[0])
 
-if __name__=='__main__':
+    def test_vague_and_confused_answers_reformulate_without_skipping(self):
+        # Simula um LLM que retorna uma pergunta sem todas as âncoras na 2ª reformulação
+        # para validar a garantia determinística de âncoras.
+        client = FakeLLMClient(
+            text_handler=lambda s, u, max_tokens=220: 'Me diz então com que frequência isso rola?'
+        )
+        session = self._new_session(client)
+        session.start()
+
+        # 1ª resposta vaga -> REFORMULATING (count=1)
+        r1 = session.responder('muito cansado, depende do dia')
+        s1 = session.snapshot(r1)
+        self.assertEqual(s1['pillar'], 'P1_EXAUSTAO')
+        self.assertEqual(s1['substate'], 'REFORMULATING')
+        self.assertEqual(s1['currentItem'], 'bat_exaustao_mental')
+        self.assertEqual(s1['answered'], 0)
+        self.assertEqual(session.state['reformulation_count'], 1)
+
+        # 2ª resposta ("não entendi") -> REFORMULATING (count=2) com todas as 5 âncoras
+        r2 = session.responder('não entendi')
+        s2 = session.snapshot(r2)
+        self.assertEqual(s2['substate'], 'REFORMULATING')
+        self.assertEqual(s2['currentItem'], 'bat_exaustao_mental')
+        self.assertEqual(session.state['reformulation_count'], 2)
+        norm_r2 = agent._normalizar(r2[0])
+        for anchor in agent_graph.REQUIRED_ANCHOR_TOKENS:
+            self.assertIn(anchor, norm_r2)
+
+        # 3ª resposta ainda vaga -> permanece em REFORMULATING (count=3), nunca pula!
+        r3 = session.responder('prefiro pular')
+        s3 = session.snapshot(r3)
+        self.assertEqual(s3['substate'], 'REFORMULATING')
+        self.assertEqual(s3['currentItem'], 'bat_exaustao_mental')
+        self.assertEqual(s3['answered'], 0)
+        self.assertEqual(session.state['reformulation_count'], 3)
+
+    def test_reformulating_returns_to_asking_on_valid_score(self):
+        session = self._new_session()
+        session.start()
+        session.responder('cansado demais')
+        self.assertEqual(session.state['substate'], 'REFORMULATING')
+
+        replies = session.responder('com frequência')
+        snap = session.snapshot(replies)
+        self.assertEqual(snap['pillar'], 'P1_EXAUSTAO')
+        self.assertEqual(snap['substate'], 'ASKING')
+        self.assertEqual(snap['currentItem'], 'bat_exaustao_energia')
+        self.assertEqual(snap['answered'], 1)
+        self.assertEqual(session.state['reformulation_count'], 0)
+        self.assertEqual(session.state['scores']['bat_exaustao_mental'], 4)
+        self.assertEqual(session.state['user_answers']['bat_exaustao_mental'], 'com frequência')
+
+    def test_direct_anchor_fallback_when_json_returns_zero(self):
+        client = FakeLLMClient(
+            json_handler=lambda s, u, f, max_tokens=260: json.dumps({
+                'raciocinio': 'Não consegui classificar.',
+                'nota': 0,
+                'evidencia': '',
+            })
+        )
+        session = self._new_session(client)
+        session.start()
+
+        # Resposta vaga continua em REFORMULATING (não inventa nota)
+        session.responder('depende')
+        self.assertEqual(session.state['substate'], 'REFORMULATING')
+        self.assertEqual(len(session.state['scores']), 0)
+
+        # Âncora direta "raramente" é aceita deterministicamente como nota 2
+        session.responder('raramente')
+        self.assertEqual(session.state['scores']['bat_exaustao_mental'], 2)
+        self.assertEqual(session.state['substate'], 'ASKING')
+        self.assertEqual(session.state['current_item'], 'bat_exaustao_energia')
+
+    def test_full_12_item_progression_across_4_pillars_to_completed(self):
+        session = self._new_session()
+        session.start()
+
+        expected_flow = [
+            ('P1_EXAUSTAO', 'bat_exaustao_mental', 'nunca'),
+            ('P1_EXAUSTAO', 'bat_exaustao_energia', 'raramente'),
+            ('P1_EXAUSTAO', 'bat_exaustao_fisica', 'às vezes'),
+            ('P2_DISTANCIAMENTO', 'bat_distanc_entusiasmo', 'com frequência'),
+            ('P2_DISTANCIAMENTO', 'bat_distanc_aversao', 'sempre'),
+            ('P2_DISTANCIAMENTO', 'bat_distanc_pessimismo', 'raramente'),
+            ('P3_COGNITIVO', 'bat_cog_foco', 'algumas vezes'),
+            ('P3_COGNITIVO', 'bat_cog_concentracao', 'nunca'),
+            ('P3_COGNITIVO', 'bat_cog_erros', 'raramente'),
+            ('P4_EMOCIONAL', 'bat_emo_controle', 'às vezes'),
+            ('P4_EMOCIONAL', 'bat_emo_reconhecer', 'nunca'),
+            ('P4_EMOCIONAL', 'bat_emo_exagero', 'raramente'),
+        ]
+
+        last_snap = None
+        for idx, (pillar, item_key, answer_text) in enumerate(expected_flow, start=1):
+            self.assertEqual(session.state['pillar'], pillar)
+            self.assertEqual(session.state['current_item'], item_key)
+            replies = session.responder(answer_text)
+            last_snap = session.snapshot(replies)
+            self.assertEqual(last_snap['answered'], idx)
+            if idx < 12:
+                self.assertEqual(last_snap['state'], 'active')
+                self.assertEqual(last_snap['answers'], [])
+
+        assert last_snap is not None
+        self.assertEqual(last_snap['state'], 'completed')
+        self.assertEqual(last_snap['pillar'], 'COMPLETED')
+        self.assertEqual(last_snap['substate'], 'DONE')
+        self.assertIsNone(last_snap['currentItem'])
+        self.assertEqual(len(last_snap['answers']), 12)
+        for entry in last_snap['answers']:
+            self.assertIn(entry['nota'], (1, 2, 3, 4, 5))
+            self.assertTrue(entry['pergunta'])
+            self.assertTrue(entry['resposta'])
+            self.assertTrue(entry['justificativa'])
+        self.assertEqual(set(last_snap['errors']), {'Exaustão', 'Distanciamento Mental', 'Prejuízo Cognitivo', 'Prejuízo Emocional'})
+        self.assertIsNotNone(last_snap['errorGeneral'])
+
+        # Mensagem após COMPLETED não reabre nem altera notas
+        extra = session.responder('oi de novo')
+        self.assertEqual(extra, [agent_graph.ALREADY_CLOSED_MESSAGE])
+        self.assertEqual(len(session.state['scores']), 12)
+
+    def test_user_abort_transitions_to_aborted_and_clears_scores(self):
+        session = self._new_session()
+        session.start()
+        session.responder('nunca')
+        self.assertEqual(len(session.state['scores']), 1)
+
+        replies = session.responder('sair')
+        snap = session.snapshot(replies)
+        self.assertEqual(snap['state'], 'cancelled')
+        self.assertEqual(snap['pillar'], 'ABORTED')
+        self.assertEqual(snap['answered'], 0)
+        self.assertEqual(snap['answers'], [])
+
+    def test_risk_guardrail_transitions_to_risk_without_llm(self):
+        client = FakeLLMClient()
+        session = self._new_session(client)
+        session.start()
+        session.responder('nunca')
+        json_before = len(client.json_calls)
+        text_before = len(client.text_calls)
+
+        replies = session.responder('não aguento mais, quero morrer')
+        snap = session.snapshot(replies)
+        self.assertEqual(len(client.json_calls), json_before)
+        self.assertEqual(len(client.text_calls), text_before)
+        self.assertEqual(snap['state'], 'risk')
+        self.assertEqual(snap['pillar'], 'RISK')
+        self.assertEqual(snap['answered'], 0)
+        self.assertEqual(snap['answers'], [])
+        self.assertIn('188', replies[0])
+
+    def test_global_turn_limit_transitions_to_aborted(self):
+        session = self._new_session()
+        session.start()
+        session.responder('nunca')  # turno 1 (1 item pontuado)
+
+        snap = None
+        for _ in range(agent.MAX_MENSAGENS_PESSOA):
+            replies = session.responder('depende muito')
+            snap = session.snapshot(replies)
+            if snap['state'] != 'active':
+                break
+
+        assert snap is not None
+        self.assertEqual(snap['state'], 'cancelled')
+        self.assertEqual(snap['pillar'], 'ABORTED')
+        self.assertEqual(snap['answered'], 0)
+        self.assertEqual(snap['answers'], [])
+
+    def test_model_error_transitions_to_error_and_clears_scores(self):
+        def failing_json(sistema, usuario, formato, max_tokens=260):
+            if 'raramente' in usuario.lower():
+                raise agent.ErroModelo('servidor offline')
+            return FakeLLMClient._default_json(sistema, usuario, formato, max_tokens)
+
+        session = self._new_session(FakeLLMClient(json_handler=failing_json))
+        session.start()
+        session.responder('nunca')
+        self.assertEqual(len(session.state['scores']), 1)
+
+        replies = session.responder('raramente')
+        snap = session.snapshot(replies)
+        self.assertEqual(snap['state'], 'error')
+        self.assertEqual(snap['pillar'], 'ERROR')
+        self.assertEqual(snap['answered'], 0)
+        self.assertEqual(snap['answers'], [])
+        self.assertIn('indisponível', replies[0])
+
+    def test_worker_handle_contract_start_message_and_rejects_resume(self):
+        fake_client = FakeLLMClient()
+        with mock.patch.object(agent, 'criar_cliente', return_value=fake_client):
+            started = adapter.handle({
+                'operation': 'start',
+                'context': {'publicId': 'NKS-' + 'B' * 32, 'teamId': 1, 'teamName': 'Produto'},
+            })
+            self.assertEqual(started['state'], 'active')
+            self.assertEqual(started['pillar'], 'P1_EXAUSTAO')
+            self.assertEqual(started['answered'], 0)
+
+            step = adapter.handle({'operation': 'message', 'message': 'às vezes'})
+            self.assertEqual(step['state'], 'active')
+            self.assertEqual(step['answered'], 1)
+            self.assertEqual(step['currentItem'], 'bat_exaustao_energia')
+
+            with self.assertRaises(ValueError):
+                adapter.handle({'operation': 'resume'})
+
+
+if __name__ == '__main__':
     unittest.main()
