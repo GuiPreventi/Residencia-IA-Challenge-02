@@ -385,6 +385,41 @@ class AdapterAFDTests(unittest.TestCase):
         self.assertNotIn('<think>', just.lower())
         self.assertIn('Disse sempre', just)
 
+    def test_asking_prompt_on_pillar_transition_is_neutral_without_context_leak(self):
+        client = FakeLLMClient()
+        session = self._new_session(client)
+        session.start()
+
+        session.responder('nunca')
+        session.responder('raramente')
+        replies = session.responder('com frequência, minhas costas travam no fim do dia')
+        snap = session.snapshot(replies)
+
+        self.assertEqual(snap['pillar'], 'P2_DISTANCIAMENTO')
+        self.assertEqual(snap['substate'], 'ASKING')
+        self.assertEqual(snap['currentItem'], 'bat_distanc_entusiasmo')
+
+        call = client.text_calls[-1]
+        sistema = call['sistema'].lower()
+        usuario = call['usuario'].lower()
+
+        # Sem vazamento da fala/frequência anterior no prompt de ASKING
+        self.assertNotIn('minhas costas travam', usuario)
+        self.assertNotIn('com frequência', usuario)
+
+        # Reconhecimento neutro sem conectar ao item anterior
+        self.assertIn('reconhecimento neutro', usuario)
+        self.assertIn('certo, obrigado por compartilhar.', usuario)
+        self.assertIn('não conecte ao assunto anterior', usuario)
+
+        # Proibição de pressuposição e foco no critério + frequência do item atual
+        self.assertIn('nunca assuma', usuario)
+        self.assertIn('o que te impede', usuario)
+        self.assertIn('se e com que frequência', usuario)
+        self.assertIn('nunca assuma nem pressuponha', sistema)
+        self.assertIn(agent.CRITERIOS_ITENS['bat_distanc_entusiasmo'][0].lower(), usuario)
+        self.assertIn(dict(agent.TEMAS)['distanciamento'].lower(), usuario)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -131,9 +131,10 @@ EXTRACTOR_SCHEMA = {
 QUESTION_SYSTEM_PROMPT = """Você conduz uma conversa empática e objetiva em português do Brasil sobre bem-estar no trabalho (questionário BAT-12).
 Regras obrigatórias:
 - Faça exatamente UMA pergunta curta (máximo 2 frases curtas) focada exclusivamente no item informado.
+- Nunca assuma nem pressuponha que a pessoa já sente ou vive o sintoma (proibido perguntar "o que te impede...", "por que você perde...", etc.).
 - Nunca mencione nomes técnicos de campos (como bat_exaustao_mental), pontuações, notas ou códigos internos.
 - Nunca diga que a pessoa pode pular o item e nunca invente ou comente notas.
-- Mantenha tom acolhedor, natural e direto."""
+- Mantenha tom acolhedor, natural, neutro e direto."""
 
 
 class InterviewState(TypedDict):
@@ -347,20 +348,40 @@ def _gerar_pergunta_item(
     is_opening = state["pillar"] == "P1_EXAUSTAO" and state["item_index"] == 0 and substate == "ASKING" and not state["history"]
 
     if substate == "ASKING":
-        fallback = info["variantes"][0]
-        if is_opening:
-            fallback = f"Olá! Obrigado por participar. {fallback}"
-        ponte = (
-            f'A pessoa acabou de dizer: "{state["last_user_message"]}". Faça uma ponte curta e natural sem repetir a fala inteira.'
-            if state["last_user_message"]
-            else "Esta é a primeira pergunta da conversa: faça um cumprimento breve e acolhedor antes da pergunta."
+        tema_pilar = dict(agent_module.TEMAS).get(
+            info["dimensao"],
+            PILLAR_CONFIG[state["pillar"]]["label"],
         )
+        conta, nao_confundir = agent_module.CRITERIOS_ITENS.get(
+            campo,
+            (info["conta"], info["nao_confundir"]),
+        )
+        if is_opening:
+            fallback = f"Olá! Obrigado por participar. {info['variantes'][0]}"
+            abertura = (
+                "Esta é a primeira pergunta da conversa: comece com um cumprimento breve e acolhedor "
+                "antes de fazer a pergunta."
+            )
+        else:
+            fallback = f"Certo, obrigado por compartilhar. {info['variantes'][0]}"
+            abertura = (
+                'Comece apenas com um breve reconhecimento neutro (ex.: "Certo, obrigado por compartilhar.") '
+                "antes de introduzir este novo tema. NÃO conecte ao assunto anterior e NÃO repita nem "
+                "reinterprete a frequência respondida anteriormente."
+            )
         usuario = (
-            f'Objetivo: perguntar de forma aberta e natural sobre o item "{info["item_bat"]}" '
-            f'(o que conta: {info["conta"]}).\n'
-            f'Exemplo de abordagem: "{info["variantes"][0]}"\n'
-            f"{ponte}\n"
-            "Não liste opções de escala ainda. Faça apenas 1 pergunta."
+            f"Pilar / tema atual: {tema_pilar}\n"
+            f'Item atual: "{info["item_bat"]}"\n'
+            f"Critério que conta para este item: {conta}\n"
+            f"Não confundir com: {nao_confundir}\n"
+            f'Exemplo de pergunta neutra: "{info["variantes"][0]}"\n\n'
+            f"{abertura}\n"
+            "Instruções obrigatórias para a pergunta:\n"
+            "- Nunca assuma que a pessoa já sente o sintoma (proibido perguntar \"o que te impede...\", "
+            "\"por que você perde...\", etc.).\n"
+            "- Formule uma pergunta neutra e direta sobre SE e COM QUE FREQUÊNCIA a pessoa vivencia o critério "
+            "deste item no trabalho, permitindo uma resposta natural na escala de frequência do BAT.\n"
+            "- Não liste opções numéricas nem opções de escala ainda. Faça apenas 1 pergunta."
         )
         texto = _chamar_texto_llm(agent_module, client, QUESTION_SYSTEM_PROMPT, usuario)
         return texto if "?" in texto else fallback
