@@ -10,6 +10,7 @@ inventar notas. Reutiliza catálogo, clientes LLM, rubricas e detecta_risco de
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from typing import Any, TypedDict
 
@@ -183,6 +184,37 @@ def _contem_ancoras_bat(agent_module: Any, texto: str) -> bool:
     return all(token in norm for token in REQUIRED_ANCHOR_TOKENS)
 
 
+def remover_think(texto: str) -> str:
+    """Remove blocos <think>...</think>, prefixos com </think> órfão e <think> truncado."""
+    if not texto:
+        return ""
+    limpo = re.sub(r"<think>.*?</think>", "", str(texto), flags=re.DOTALL | re.IGNORECASE)
+    partes = re.split(r"</think>", limpo, flags=re.IGNORECASE)
+    if len(partes) > 1:
+        limpo = partes[-1]
+    limpo = re.sub(r"<think>.*", "", limpo, flags=re.DOTALL | re.IGNORECASE)
+    return limpo.strip()
+
+
+def limpar_texto_modelo(texto: str, agent_module: Any = None) -> str:
+    """Remove tags <think> e aplica o filtro de limpeza do modelo local."""
+    limpo = remover_think(texto)
+    if not limpo:
+        return ""
+    if agent_module is not None and hasattr(agent_module, "limpar_texto_modelo"):
+        return agent_module.limpar_texto_modelo(limpo)
+    return limpo
+
+
+def limpar_json_modelo(texto: str) -> str:
+    """Remove tags <think> e cercas markdown ```json ... ``` antes de json.loads."""
+    limpo = remover_think(texto)
+    if limpo.startswith("```"):
+        limpo = re.sub(r"^```(?:json)?\s*", "", limpo, flags=re.IGNORECASE)
+        limpo = re.sub(r"\s*```$", "", limpo)
+    return limpo.strip()
+
+
 def _chamar_texto_llm(
     agent_module: Any,
     client: Any,
@@ -194,8 +226,8 @@ def _chamar_texto_llm(
     if client is None:
         return ""
     if hasattr(client, "conversar_texto"):
-        raw = client.conversar_texto(sistema, usuario, max_tokens=max_tokens)
-        return agent_module.limpar_texto_modelo(agent_module._limpar_think(str(raw or "")))
+        raw = str(client.conversar_texto(sistema, usuario, max_tokens=max_tokens) or "")
+        return limpar_texto_modelo(raw, agent_module)
     if isinstance(client, agent_module.ClienteOpenAI):
         corpo = {
             "model": client.modelo,
@@ -209,8 +241,8 @@ def _chamar_texto_llm(
         }
         resp = client._post("/chat/completions", corpo)
         msg = ((resp.get("choices") or [{}])[0]).get("message") or {}
-        texto = agent_module._limpar_think(msg.get("content") or "")
-        return agent_module.limpar_texto_modelo(texto)
+        raw = str(msg.get("content") or "")
+        return limpar_texto_modelo(raw, agent_module)
     if isinstance(client, agent_module.ClienteLocal):
         eh_qwen3 = any(nome in client.modelo.lower() for nome in ("qwen3", "bonsai"))
         sistema_final = f"{sistema}\n/no_think" if eh_qwen3 else sistema
@@ -230,10 +262,8 @@ def _chamar_texto_llm(
         if eh_qwen3:
             corpo["think"] = False
         resp = client._post("/api/chat", corpo)
-        texto = ((resp.get("message") or {}).get("content")) or ""
-        if "</think>" in texto:
-            texto = texto.rsplit("</think>", 1)[-1].lstrip()
-        return agent_module.limpar_texto_modelo(texto)
+        raw = str(((resp.get("message") or {}).get("content")) or "")
+        return limpar_texto_modelo(raw, agent_module)
     if hasattr(client, "messages") and hasattr(client.messages, "create"):
         resp = client.messages.create(
             model=getattr(agent_module, "MODELO_LOCAL", None),
@@ -243,7 +273,7 @@ def _chamar_texto_llm(
             messages=[{"role": "user", "content": usuario}],
         )
         partes = [b.text.strip() for b in getattr(resp, "content", []) if getattr(b, "type", "") == "text" and b.text.strip()]
-        return agent_module.limpar_texto_modelo("\n".join(partes))
+        return limpar_texto_modelo("\n".join(partes), agent_module)
     return ""
 
 
@@ -278,7 +308,7 @@ def _extrair_nota_item(
         sistema = EXTRACTOR_SYSTEM_PROMPT.format(rubrica=agent_module.RUBRICA_NOTA)
         raw = client.conversar_json(sistema, usuario, EXTRACTOR_SCHEMA, max_tokens=260)
         try:
-            dados = json.loads(raw)
+            dados = json.loads(limpar_json_modelo(raw))
         except (TypeError, json.JSONDecodeError):
             dados = {}
         if isinstance(dados, dict):
@@ -288,8 +318,8 @@ def _extrair_nota_item(
                 candidato = 0
             if candidato in (1, 2, 3, 4, 5):
                 nota = candidato
-            raciocinio = str(dados.get("raciocinio") or "").strip()[:300]
-            evidencia = str(dados.get("evidencia") or "").strip()[:200]
+            raciocinio = remover_think(str(dados.get("raciocinio") or ""))[:300]
+            evidencia = remover_think(str(dados.get("evidencia") or ""))[:200]
 
     if nota == 0:
         ancora = _parse_direct_anchor(agent_module, fala)

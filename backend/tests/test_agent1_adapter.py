@@ -329,6 +329,62 @@ class AdapterAFDTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 adapter.handle({'operation': 'resume'})
 
+    def test_limpar_texto_modelo_removes_think_tags_before_user(self):
+        self.assertEqual(
+            agent_graph.limpar_texto_modelo(
+                '<think>raciocínio\nem várias linhas</think>\nComo anda seu foco?',
+                agent,
+            ),
+            'Como anda seu foco?',
+        )
+        self.assertEqual(
+            agent_graph.limpar_texto_modelo('raciocínio órfão</think> E o cansaço?', agent),
+            'E o cansaço?',
+        )
+        self.assertEqual(
+            agent_graph.limpar_texto_modelo('<THINK>abc</THINK> Tudo bem?', agent),
+            'Tudo bem?',
+        )
+        self.assertEqual(
+            agent_graph.limpar_texto_modelo('<think>truncado sem fechar', agent),
+            '',
+        )
+
+        # Ponta a ponta: o usuário nunca recebe <think> mesmo se vazar do LLM
+        session_clean = self._new_session(FakeLLMClient(
+            text_handler=lambda s, u, max_tokens=220: '<think>pensamento interno</think>\nComo está sua cabeça no fim do dia?'
+        ))
+        r_clean = session_clean.start()
+        self.assertEqual(r_clean, ['Como está sua cabeça no fim do dia?'])
+
+        session_truncated = self._new_session(FakeLLMClient(
+            text_handler=lambda s, u, max_tokens=220: '<think>pensamento truncado sem fechamento'
+        ))
+        r_fallback = session_truncated.start()
+        self.assertNotIn('<think>', r_fallback[0].lower())
+        self.assertNotIn('pensamento truncado', r_fallback[0].lower())
+        self.assertIn('?', r_fallback[0])
+
+    def test_json_extractor_strips_think_tags_before_parse(self):
+        client = FakeLLMClient(
+            json_handler=lambda s, u, f, max_tokens=260: (
+                '<think>avaliando frequência...</think>\n'
+                '```json\n'
+                '{"raciocinio": "<think>x</think> Disse sempre", "nota": 5, "evidencia": "<think>y</think> sempre"}\n'
+                '```'
+            )
+        )
+        session = self._new_session(client)
+        session.start()
+        replies = session.responder('eu fico exausto todos os dias sem falta')
+        snap = session.snapshot(replies)
+        self.assertEqual(snap['answered'], 1)
+        self.assertEqual(session.state['scores']['bat_exaustao_mental'], 5)
+        self.assertEqual(snap['currentItem'], 'bat_exaustao_energia')
+        just = session.state['justifications']['bat_exaustao_mental']
+        self.assertNotIn('<think>', just.lower())
+        self.assertIn('Disse sempre', just)
+
 
 if __name__ == '__main__':
     unittest.main()

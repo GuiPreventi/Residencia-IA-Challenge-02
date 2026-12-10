@@ -7,5 +7,5 @@ test('Adaptador usa o AFD em LangGraph com o catálogo e as travas reais do Agen
   const child=spawn(pythonExecutable(),['-m','unittest','discover','-s','backend/tests','-p','test_agent1_adapter.py'],{cwd:projectRoot,windowsHide:true,stdio:['ignore','pipe','pipe']});
   let output='';child.stdout.on('data',data=>{output+=data;});child.stderr.on('data',data=>{output+=data;});
   const code=await new Promise((resolve,reject)=>{child.on('error',reject);child.on('exit',resolve);});
-  assert.equal(code,0,output);assert.match(output,/Ran 12 tests/);assert.match(output,/\bOK\b/);
+  assert.equal(code,0,output);assert.match(output,/Ran 14 tests/);assert.match(output,/\bOK\b/);
 });
