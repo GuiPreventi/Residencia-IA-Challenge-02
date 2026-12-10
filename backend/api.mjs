@@ -102,7 +102,7 @@ export function createApi({ db = openDatabase(), deliver = sendCredentials, deli
         json(res, 200, { ok: true });
         return true;
       }
-      if (p === '/api/logout' && method === 'POST') { chat.cancelUser(user.IdUsuario);db.prepare('DELETE FROM SessaoWeb WHERE TokenHash=?').run(user.TokenHash); res.setHeader('Set-Cookie', cookie('', true)); json(res, 200, { ok: true }); return true; }
+      if (p === '/api/logout' && method === 'POST') { chat.suspendUser(user.IdUsuario);db.prepare('DELETE FROM SessaoWeb WHERE TokenHash=?').run(user.TokenHash); res.setHeader('Set-Cookie', cookie('', true)); json(res, 200, { ok: true }); return true; }
       if (p === '/api/password' && method === 'POST') {
         const data = await body(req); const newPassword = text(data.password, 256);
         if (newPassword.length < 12) fail(400, 'Use uma senha com pelo menos 12 caracteres.');

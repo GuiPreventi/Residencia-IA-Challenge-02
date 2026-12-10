@@ -70,7 +70,108 @@ test('Notas ou itens inválidos retornados pelo serviço não são persistidos',
   assert.equal((await call(`/me/chat/${conversation.id}/messages`,{message:'Fixture answer',turn:conversation.turn})).status,503);
   assert.equal(db.prepare('SELECT count(*) n FROM Avaliacao').get().n,2);
 });
-test('Reinício expira estado volátil sem reconstruir a conversa a partir de credenciais',async()=>{
-  conversation=await start();api.closeChat();api=createApi({db,agentWorkerFactory:factory});
-  const {data}=await call('/me/chat');assert.equal(data.conversation.state,'expired');assert.deepEqual(data.conversation.messages,[]);
+const snapshotFor=(count=0)=>{
+  const pillarIdx=Math.floor(count/3),itemIdx=count%3;
+  const pillars=['P1_EXAUSTAO','P2_DISTANCIAMENTO','P3_COGNITIVO','P4_EMOCIONAL'];
+  const pillar=pillars[pillarIdx]||'P4_EMOCIONAL';
+  return {
+    schema_version:1,
+    pillar,
+    substate:'ASKING',
+    item_index:itemIdx,
+    current_item:keys[count]||null,
+    current_item_index:count,
+    reformulation_count:0,
+    user_turns:count,
+    turns:count,
+    elapsed_seconds:12.5,
+    last_question:'Pergunta pendente da sessão',
+    last_user_message:'',
+    item_context_answers:[],
+    scores:Object.fromEntries(keys.slice(0,count).map(k=>[k,3])),
+    questions:Object.fromEntries(keys.slice(0,count).map(k=>[k,'Pergunta'])),
+    user_answers:Object.fromEntries(keys.slice(0,count).map(k=>[k,'Às vezes'])),
+    justifications:Object.fromEntries(keys.slice(0,count).map(k=>[k,'"Às vezes"'])),
+    history:[{role:'assistant',content:'Pergunta pendente da sessão'}],
+    terminal_state:'active',
+  };
+};
+
+test('Reinício e logout preservam rascunho criptografado no SQLite e retomam sob demanda até concluir',async()=>{
+  next=()=>({...result('active',4),messages:['Pergunta 5 pendente?'],stateSnapshot:snapshotFor(4)});
+  conversation=await start();
+  const rowBefore=db.prepare('SELECT RascunhoCifrado FROM ConversaAgente1 WHERE IdConversa=?').get(conversation.id);
+  assert.match(rowBefore.RascunhoCifrado,/^enc1:/);
+  assert.ok(!rowBefore.RascunhoCifrado.includes('Pergunta 5 pendente?'));
+
+  // Simula reinício do servidor sem perder o rascunho
+  api.closeChat();api=createApi({db,agentWorkerFactory:factory,reports:createReports({getChart:async()=>null})});
+  const callsAfterRestart=calls.length;
+  const active=await call('/me/chat/active');
+  assert.equal(active.status,200);
+  assert.equal(active.data.active,true);
+  assert.equal(active.data.answeredCount,4);
+  assert.equal(active.data.totalItems,12);
+  assert.equal(active.data.lastQuestion,'Pergunta 5 pendente?');
+  assert.equal(active.data.conversation.resumed,true);
+  assert.equal(calls.length,callsAfterRestart,'GET não deve subir worker Python');
+
+  // Logout preserva o rascunho para retomada após novo login
+  assert.equal((await call('/logout',{})).status,200);
+  const relogin=await fetch(base+'/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:'person@fixture.test',password:'fixture-password-2026!'})});
+  const reloginData=await relogin.json();
+  sessions.person={cookie:relogin.headers.get('set-cookie').split(';')[0],csrf:reloginData.csrf};
+  assert.equal((await call('/me/chat/active')).data.active,true);
+  assert.equal((await call('/me/chat/start',{consent:true})).status,200);
+
+  // Primeiro turno após retomada re-hidrata o worker via 'restore' e depois envia 'message'
+  const seq=[];
+  next=cmd=>{
+    seq.push(cmd.operation);
+    if(cmd.operation==='restore'){
+      next=c2=>{seq.push(c2.operation);return {...result('completed',12),answers:keys.map(key=>({key,nota:3}))};};
+      return {ok:true,state:'active',messages:[],answered:4,answers:[],stateSnapshot:snapshotFor(4)};
+    }
+    return result();
+  };
+  const done=await call(`/me/chat/${conversation.id}/messages`,{message:'PRIVATE DRAFT MESSAGE nunca',turn:conversation.turn});
+  assert.equal(done.status,200);
+  assert.deepEqual(seq,['restore','message']);
+  assert.equal(done.data.conversation.state,'completed');
+  assert.equal(db.prepare('SELECT RascunhoCifrado FROM ConversaAgente1 WHERE IdConversa=?').get(conversation.id).RascunhoCifrado,null);
+  assert.equal((await call('/me/chat/active')).data.active,false);
+});
+
+test('Rascunho expira após 7 dias e é limpo em cancelamento, risco e falha transitória preserva estado',async()=>{
+  next=()=>({...result('active',2),messages:['Pergunta 3?'],stateSnapshot:snapshotFor(2)});
+  const convExpired=await start();
+  db.prepare('UPDATE ConversaAgente1 SET AtualizadaEm=? WHERE IdConversa=?').run(Date.now()-(7*86400000+60000),convExpired.id);
+  const afterTtl=await call('/me/chat/active');
+  assert.equal(afterTtl.data.active,false);
+  assert.equal(db.prepare('SELECT Estado,RascunhoCifrado FROM ConversaAgente1 WHERE IdConversa=?').get(convExpired.id).Estado,'expired');
+  assert.equal(db.prepare('SELECT RascunhoCifrado FROM ConversaAgente1 WHERE IdConversa=?').get(convExpired.id).RascunhoCifrado,null);
+
+  // Cancelamento limpa rascunho
+  next=()=>({...result('active',1),messages:['Pergunta 2?'],stateSnapshot:snapshotFor(1)});
+  const convCancel=await start();
+  assert.equal((await call(`/me/chat/${convCancel.id}/cancel`,{})).status,200);
+  assert.equal(db.prepare('SELECT RascunhoCifrado FROM ConversaAgente1 WHERE IdConversa=?').get(convCancel.id).RascunhoCifrado,null);
+
+  // Risco limpa rascunho
+  next=()=>({...result('active',1),messages:['Pergunta 2?'],stateSnapshot:snapshotFor(1)});
+  const convRisk=await start();
+  next={ok:true,state:'risk',messages:['CVV 188'],answered:0,answers:[]};
+  const riskRes=await call(`/me/chat/${convRisk.id}/messages`,{message:'risco teste',turn:convRisk.turn});
+  assert.equal(riskRes.data.conversation.state,'risk');
+  assert.equal(db.prepare('SELECT RascunhoCifrado FROM ConversaAgente1 WHERE IdConversa=?').get(convRisk.id).RascunhoCifrado,null);
+
+  // Falha transitória (503) ao retomar preserva o rascunho salvo no banco
+  next=()=>({...result('active',3),messages:['Pergunta 4?'],stateSnapshot:snapshotFor(3)});
+  const convRetry=await start();
+  api.closeChat();api=createApi({db,agentWorkerFactory:factory,reports:createReports({getChart:async()=>null})});
+  next=()=>Promise.reject(Object.assign(new Error('IA offline'),{status:503}));
+  assert.equal((await call(`/me/chat/${convRetry.id}/messages`,{message:'tentativa',turn:convRetry.turn})).status,503);
+  const stillActive=await call('/me/chat/active');
+  assert.equal(stillActive.data.active,true);
+  assert.equal(stillActive.data.answeredCount,3);
 });

@@ -10,6 +10,7 @@ inventar notas. Reutiliza catálogo, clientes LLM, rubricas e detecta_risco de
 from __future__ import annotations
 
 import json
+import math
 import re
 import sys
 import time
@@ -74,6 +75,7 @@ PILLAR_CONFIG: dict[str, dict[str, Any]] = {
 }
 
 TERMINAL_PILLARS = ("COMPLETED", "ABORTED", "RISK", "ERROR")
+STATE_SCHEMA_VERSION = 1
 BAT_ANCHORS_TEXT = "nunca, raramente, às vezes, frequentemente ou sempre"
 REQUIRED_ANCHOR_TOKENS = ("nunca", "raramente", "as vezes", "frequentemente", "sempre")
 
@@ -812,6 +814,7 @@ class Agent1GraphSession:
         self._config = {"configurable": {"thread_id": self.public_id}}
         self._started = False
         self._started_at: float | None = None
+        self._elapsed_offset: float = 0.0
         self._turn_count: int = 0
 
     def _initial_state(self) -> InterviewState:
@@ -861,14 +864,19 @@ class Agent1GraphSession:
             flush=True,
         )
 
+    def elapsed_seconds(self) -> float:
+        running = (time.monotonic() - self._started_at) if self._started_at is not None else 0.0
+        return round(max(0.0, self._elapsed_offset + running), 2)
+
     def start(self) -> list[str]:
         t0 = time.monotonic()
         self._started_at = t0
+        self._elapsed_offset = 0.0
         self._turn_count = 0
         result = self.graph.invoke(self._initial_state(), config=self._config)
         self._started = True
         now = time.monotonic()
-        self._log_timer(0, now - t0, now - self._started_at)
+        self._log_timer(0, now - t0, self._elapsed_offset + (now - self._started_at))
         return list(result.get("replies") or [])
 
     def responder(self, fala: str) -> list[str]:
@@ -882,8 +890,153 @@ class Agent1GraphSession:
         if not already_terminal:
             self._turn_count += 1
             now = time.monotonic()
-            self._log_timer(self._turn_count, now - t0, now - self._started_at)
+            self._log_timer(self._turn_count, now - t0, self._elapsed_offset + (now - self._started_at))
         return list(result.get("replies") or [])
+
+    def export_state(self) -> dict[str, Any]:
+        st = self.state
+        if not self._started or not st:
+            raise ValueError("Conversa não iniciada.")
+        pillar = str(st.get("pillar") or "")
+        item_index = int(st.get("item_index") or 0)
+        current_item_index = (
+            PILLAR_ORDER.index(pillar) * 3 + item_index
+            if pillar in PILLAR_ORDER
+            else len(st.get("scores") or {})
+        )
+        return {
+            "schema_version": STATE_SCHEMA_VERSION,
+            "pillar": pillar,
+            "substate": str(st.get("substate") or "ASKING"),
+            "item_index": item_index,
+            "current_item": st.get("current_item"),
+            "current_item_index": current_item_index,
+            "reformulation_count": int(st.get("reformulation_count") or 0),
+            "user_turns": int(st.get("user_turns") or 0),
+            "turns": int(self._turn_count),
+            "elapsed_seconds": self.elapsed_seconds(),
+            "last_question": str(st.get("last_question") or "")[:2000],
+            "last_user_message": str(st.get("last_user_message") or "")[:2000],
+            "item_context_answers": [str(x)[:2000] for x in list(st.get("item_context_answers") or [])[-5:]],
+            "scores": dict(st.get("scores") or {}),
+            "questions": {k: str(v)[:2000] for k, v in dict(st.get("questions") or {}).items()},
+            "user_answers": {k: str(v)[:2000] for k, v in dict(st.get("user_answers") or {}).items()},
+            "justifications": {k: str(v)[:2000] for k, v in dict(st.get("justifications") or {}).items()},
+            "history": [
+                {"role": str(m.get("role")), "content": str(m.get("content") or "")[:2000]}
+                for m in list(st.get("history") or [])[-84:]
+                if isinstance(m, dict) and m.get("role") in ("user", "assistant")
+            ],
+            "terminal_state": str(st.get("terminal_state") or "active"),
+        }
+
+    @classmethod
+    def from_state(
+        cls,
+        agent_module: Any,
+        client: Any,
+        state_dict: dict[str, Any],
+        public_id: str | None = None,
+        team_name: str | None = None,
+    ) -> "Agent1GraphSession":
+        if not isinstance(state_dict, dict):
+            raise ValueError("Estado serializado inválido.")
+        version = state_dict.get("schema_version", STATE_SCHEMA_VERSION)
+        if isinstance(version, bool) or version != STATE_SCHEMA_VERSION:
+            raise ValueError("Versão de estado incompatível.")
+        pillar = state_dict.get("pillar") or state_dict.get("current_pillar")
+        if pillar not in PILLAR_ORDER:
+            raise ValueError("Pilar inválido para retomada.")
+        substate = state_dict.get("substate", "ASKING")
+        if substate not in ("ASKING", "REFORMULATING"):
+            raise ValueError("Subestado inválido para retomada.")
+        item_index = state_dict.get("item_index", 0)
+        if isinstance(item_index, bool) or not isinstance(item_index, int) or not (0 <= item_index <= 2):
+            raise ValueError("Índice de item inválido.")
+        expected_item = PILLAR_CONFIG[pillar]["items"][item_index]
+        raw_current = state_dict.get("current_item")
+        if raw_current is not None and raw_current != expected_item:
+            raise ValueError("Item atual inconsistente com o pilar.")
+        expected_global_idx = PILLAR_ORDER.index(pillar) * 3 + item_index
+        raw_global_idx = state_dict.get("current_item_index")
+        if raw_global_idx is not None:
+            if isinstance(raw_global_idx, bool) or raw_global_idx != expected_global_idx:
+                raise ValueError("Índice global de item inconsistente.")
+
+        ordered_items = [item for p in PILLAR_ORDER for item in PILLAR_CONFIG[p]["items"]]
+        raw_scores = state_dict.get("scores")
+        if not isinstance(raw_scores, dict):
+            raise ValueError("Scores inválidos.")
+        scores: dict[str, int] = {}
+        for k, v in raw_scores.items():
+            if k not in agent_module.CAMPOS_BAT or isinstance(v, bool) or not isinstance(v, int) or not (1 <= v <= 5):
+                raise ValueError(f"Nota inválida no estado restaurado para '{k}'.")
+            scores[k] = v
+        if set(scores) != set(ordered_items[:expected_global_idx]):
+            raise ValueError("Conjunto de itens pontuados inconsistente com a posição do AFD.")
+
+        for field_name in ("reformulation_count", "user_turns", "turns"):
+            val = state_dict.get(field_name, 0)
+            if isinstance(val, bool) or not isinstance(val, int) or val < 0:
+                raise ValueError(f"Campo '{field_name}' inválido.")
+        raw_elapsed = state_dict.get("elapsed_seconds", 0.0)
+        if isinstance(raw_elapsed, bool) or not isinstance(raw_elapsed, (int, float)) or not math.isfinite(raw_elapsed) or raw_elapsed < 0:
+            raise ValueError("elapsed_seconds inválido.")
+
+        def _sanitize_item_texts(raw_map: Any) -> dict[str, str]:
+            if not isinstance(raw_map, dict):
+                return {}
+            return {k: str(raw_map[k])[:2000] for k in scores if k in raw_map and raw_map[k] is not None}
+
+        last_question = str(state_dict.get("last_question") or state_dict.get("last_assistant_message") or "")[:2000]
+        last_user_message = str(state_dict.get("last_user_message") or "")[:2000]
+        raw_context = state_dict.get("item_context_answers") or []
+        item_context_answers = [str(x)[:2000] for x in raw_context[-5:]] if isinstance(raw_context, list) else []
+        raw_history = state_dict.get("history") or []
+        history = (
+            [
+                {"role": str(m["role"]), "content": str(m.get("content") or "")[:2000]}
+                for m in raw_history[-84:]
+                if isinstance(m, dict) and m.get("role") in ("user", "assistant")
+            ]
+            if isinstance(raw_history, list)
+            else []
+        )
+        if not history and last_question:
+            history = [{"role": "assistant", "content": last_question}]
+
+        session = cls(agent_module, client, public_id=public_id, team_name=team_name)
+        restored: InterviewState = {
+            "pillar": pillar,
+            "substate": substate,
+            "item_index": item_index,
+            "current_item": expected_item,
+            "reformulation_count": int(state_dict.get("reformulation_count", 0)),
+            "user_turns": int(state_dict.get("user_turns", 0)),
+            "pending_input": None,
+            "last_question": last_question,
+            "last_user_message": last_user_message,
+            "item_context_answers": item_context_answers,
+            "extracted_score": None,
+            "extracted_reason": "",
+            "extracted_evidence": "",
+            "extraction_error": None,
+            "crisis_detected": False,
+            "abort_reason": None,
+            "scores": scores,
+            "questions": _sanitize_item_texts(state_dict.get("questions")),
+            "user_answers": _sanitize_item_texts(state_dict.get("user_answers")),
+            "justifications": _sanitize_item_texts(state_dict.get("justifications")),
+            "history": history,
+            "replies": [],
+            "terminal_state": "active",
+        }
+        session.graph.update_state(session._config, restored, as_node="COMPLETED")
+        session._started = True
+        session._started_at = time.monotonic()
+        session._elapsed_offset = float(raw_elapsed)
+        session._turn_count = int(state_dict.get("turns", 0))
+        return session
 
     def snapshot(self, replies: list[str] | None = None) -> dict[str, Any]:
         st = self.state
@@ -919,4 +1072,5 @@ class Agent1GraphSession:
             "pillar": st.get("pillar"),
             "substate": st.get("substate"),
             "currentItem": st.get("current_item"),
+            "stateSnapshot": self.export_state() if state_name == "active" else None,
         }

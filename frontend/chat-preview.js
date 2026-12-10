@@ -169,11 +169,13 @@ export async function renderChatPreview(context){
   const {conversation:c}=await request('/me/chat');
   const active=c?.state==='active',messages=c?.messages||[],waiting=!!c?.busy;
   const closed=c&&!active;
+  const doneCount=Math.max(0,Math.min(12,Number(c?.answered)||0));
+  const resumeBanner=active&&c?.resumed?`<p class="chat-resume-banner" role="status">Conversa anterior retomada — você está em ${doneCount} de 12 perguntas respondidas. Continue de onde parou ou clique em “Encerrar conversa” para recomeçar.</p>`:'';
   if(!c||(!active&&c.state!=='incomplete'&&(landingOwner===owner||!messages.length)))return landing(context);
   if(active&&!messages.length)return preparing(true);
   return `<section class="chat-preview" data-id="${c.id}" data-turn="${c.turn}" data-state="${c.state}" data-busy="${waiting}" aria-labelledby="chat-preview-title">
     <div class="chat-heading"><div class="chat-actions">${active?'<button type="button" class="text-button" data-portal="chat-cancel">Encerrar conversa</button>':''}<button type="button" class="text-button" data-portal="chat-reset">${ui.icon('plus')} Nova conversa</button></div></div>
-    <div class="chat-center"><h1 id="chat-preview-title" class="sr-only">Conversa com a Niksen</h1><section class="conversation" aria-label="Sua conversa"><div id="messages" role="log" aria-live="polite">${conversationMessages(messages, ui)}</div></section>
+    <div class="chat-center"><h1 id="chat-preview-title" class="sr-only">Conversa com a Niksen</h1>${resumeBanner}<section class="conversation" aria-label="Sua conversa"><div id="messages" role="log" aria-live="polite">${conversationMessages(messages, ui)}</div></section>
     <p id="chat-error" role="alert" class="portal-error" hidden></p>
     ${closed ? conversationEnd(c, ui) : composer(waiting, ui, c.answered)}
     <p id="chat-note" class="chat-disclaimer">A Niksen não faz diagnósticos e não substitui acompanhamento profissional. Você pode encerrar a conversa quando quiser.</p></div>

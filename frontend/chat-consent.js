@@ -9,7 +9,7 @@ export const consentTerm = `
   <section><h3>Sua participação é voluntária</h3>
     <p>Você decide se quer participar. Pode encerrar quando quiser, pelo botão “Encerrar conversa” ou digitando “sair”.</p>
     <p>A conversa se limita ao questionário: o assistente não responde a outros assuntos e pode encerrar a coleta se ela sair muito do tema.</p>
-    <p>Se encerrar antes de responder aos 12 itens, a coleta em andamento é descartada sem pontuação final. A análise só será concluída quando todos os 12 itens tiverem sido respondidos.</p></section>
+    <p>Se encerrar antes de responder aos 12 itens, a coleta em andamento é descartada sem pontuação final. Se apenas sair da página ou da conta, seu progresso fica salvo de forma criptografada por até 7 dias para retomada; após esse prazo, o rascunho é descartado automaticamente. A análise só será concluída quando todos os 12 itens tiverem sido respondidos.</p></section>
   <section><h3>Identificação e privacidade</h3>
     <p>O assistente não pede seu nome nem dados que identifiquem você diretamente. Sua participação utiliza o ID aleatório associado à sua conta e a equipe cadastrada pelo administrador.</p>
     <p>Esse ID é um identificador pseudonimizado: ele não torna a conta completamente anônima, pois permanece associado a ela no sistema.</p>

@@ -565,6 +565,92 @@ class AdapterAFDTests(unittest.TestCase):
         self.assertIn('turno=0 | estado=P1_EXAUSTAO/ASKING', lines_done[0])
         self.assertIn('turno=12 | estado=COMPLETED', lines_done[-1])
 
+    def test_export_and_from_state_roundtrip_preserves_afd_explainability_and_timer(self):
+        session = self._new_session()
+        session.start()
+
+        # Responde 4 itens (completa P1 e entra em P2), depois gera 1 reformulação no 5º item
+        session.responder('nunca')
+        session.responder('raramente')
+        session.responder('às vezes')
+        session.responder('com frequência')
+        session.responder('muito cansado e confuso')  # -> REFORMULATING (count=1) no bat_distanc_aversao
+
+        exported = session.export_state()
+        exported['elapsed_seconds'] = 125.5  # simula 02:05 acumulados antes da pausa
+
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            restored = agent_graph.Agent1GraphSession.from_state(
+                agent,
+                FakeLLMClient(),
+                exported,
+                public_id=adapter.context['publicId'],
+                team_name='Equipe Teste',
+            )
+            self.assertEqual(restored.state['pillar'], 'P2_DISTANCIAMENTO')
+            self.assertEqual(restored.state['substate'], 'REFORMULATING')
+            self.assertEqual(restored.state['current_item'], 'bat_distanc_aversao')
+            self.assertEqual(restored.state['reformulation_count'], 1)
+            self.assertEqual(restored.state['user_turns'], 5)
+            self.assertEqual(len(restored.state['scores']), 4)
+
+            # Continua do 5º item (bat_distanc_aversao) até o 12º (COMPLETED)
+            for _ in range(8):
+                replies = restored.responder('algumas vezes')
+
+        snap = restored.snapshot(replies)
+        self.assertEqual(snap['state'], 'completed')
+        self.assertEqual(snap['answered'], 12)
+        self.assertEqual(len(snap['answers']), 12)
+        for item in snap['answers']:
+            self.assertTrue(item['pergunta'], item['key'])
+            self.assertTrue(item['resposta'], item['key'])
+            self.assertTrue(item['justificativa'], item['key'])
+
+        timer_lines = [line for line in buf.getvalue().splitlines() if '[AFD-TIMER]' in line]
+        self.assertEqual(len(timer_lines), 8)
+        self.assertIn('turno=6 |', timer_lines[0])
+        self.assertIn('estado=COMPLETED', timer_lines[-1])
+        self.assertIn('total=02:05', timer_lines[-1])
+
+    def test_worker_restore_command_and_invalid_state_rejection(self):
+        fake_client = FakeLLMClient()
+        with mock.patch.object(agent, 'criar_cliente', return_value=fake_client):
+            adapter.handle({
+                'operation': 'start',
+                'context': {'publicId': 'NKS-' + 'C' * 32, 'teamId': 1, 'teamName': 'Produto'},
+            })
+            mid = adapter.handle({'operation': 'message', 'message': 'sempre'})
+            self.assertEqual(mid['answered'], 1)
+            saved_state = mid['stateSnapshot']
+            self.assertIsInstance(saved_state, dict)
+
+            # Simula novo worker restaurando via operação 'restore'
+            adapter.conversation = None
+            restored = adapter.handle({
+                'operation': 'restore',
+                'context': {'publicId': 'NKS-' + 'C' * 32, 'teamId': 1, 'teamName': 'Produto'},
+                'state': saved_state,
+            })
+            self.assertEqual(restored['state'], 'active')
+            self.assertEqual(restored['answered'], 1)
+            self.assertEqual(restored['currentItem'], 'bat_exaustao_energia')
+
+            nxt = adapter.handle({'operation': 'message', 'message': 'raramente'})
+            self.assertEqual(nxt['answered'], 2)
+            self.assertEqual(nxt['currentItem'], 'bat_exaustao_fisica')
+
+        # Estados corrompidos ou inconsistentes são rejeitados com ValueError
+        for bad_state in (
+            {'schema_version': 99, 'pillar': 'P1_EXAUSTAO', 'item_index': 0, 'scores': {}},
+            {'schema_version': 1, 'pillar': 'COMPLETED', 'item_index': 0, 'scores': {}},
+            {'schema_version': 1, 'pillar': 'P1_EXAUSTAO', 'item_index': 0, 'scores': {'bat_exaustao_mental': 3}},
+            {'schema_version': 1, 'pillar': 'P1_EXAUSTAO', 'item_index': 1, 'scores': {'bat_exaustao_mental': 9}},
+        ):
+            with self.assertRaises(ValueError):
+                agent_graph.Agent1GraphSession.from_state(agent, fake_client, bad_state)
+
 
 if __name__ == '__main__':
     unittest.main()

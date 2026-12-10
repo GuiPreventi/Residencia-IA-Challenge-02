@@ -71,6 +71,17 @@ def handle(command):
             team_name=context.get('teamName') or agent.EQUIPE_NAO_INFORMADA,
         )
         replies = conversation.start()
+    elif operation == 'restore':
+        context = command['context']
+        client = agent.criar_cliente()
+        conversation = agent_graph.Agent1GraphSession.from_state(
+            agent,
+            client,
+            command['state'],
+            public_id=context['publicId'],
+            team_name=context.get('teamName') or agent.EQUIPE_NAO_INFORMADA,
+        )
+        replies = []
     elif operation == 'resume':
         raise ValueError('Estado inválido.')
     elif operation == 'message':

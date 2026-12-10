@@ -444,6 +444,7 @@ dialog[open]:not(:has(#portal-chat-consent))::backdrop { opacity: 1; }
 .chat-preview .composer-bottom { justify-content: space-between; align-items: center; gap: 12px; }
 .chat-preview .chat-skip { font-size: 14px; min-height: 36px; text-decoration: underline; text-underline-offset: 4px; }
 .chat-preview .chat-skip:disabled { opacity: .45; }
+.chat-resume-banner { margin: 0 0 14px; padding: 11px 15px; border: 1px solid var(--border); border-radius: 10px; background: #f4f6ec; color: var(--muted); font-size: 14px; line-height: 1.5; }
 @media (min-width: 541px) {
   .chat-preview .message, .chat-preview .message p { font-size: 17px; line-height: 1.65; }
   .chat-preview .assistant-label { font-size: 13px; }

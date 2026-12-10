@@ -69,6 +69,7 @@ export function openDatabase(filename = dbPath) {
       UPDATE Avaliacao SET IdEquipeColeta=(SELECT IdEquipe FROM Usuario WHERE IdUsuario=NEW.IdUsuario) WHERE IdAvaliacao=NEW.IdAvaliacao;
     END;
   `);
+  add('ConversaAgente1', 'RascunhoCifrado', 'TEXT');
   transaction(db, () => {
     for (const user of db.prepare('SELECT IdUsuario FROM Usuario WHERE PublicId IS NULL').all()) {
       db.prepare('UPDATE Usuario SET PublicId=? WHERE IdUsuario=?').run(randomPublicId(),user.IdUsuario);
@@ -179,9 +180,11 @@ export function purgeExpiredData(db, retentionDays = Number(process.env.DATA_RET
   const days = Number.isFinite(retentionDays) && retentionDays > 0 ? Math.floor(retentionDays) : 30;
   const now = Date.now();
   const cutoffMs = now - days * 86400000;
+  const draftCutoffMs = now - 7 * 86400000;
   const cutoffDate = new Date(cutoffMs).toISOString().slice(0, 10);
 
   const summary = transaction(db, () => {
+    db.prepare("UPDATE ConversaAgente1 SET Estado='expired', RascunhoCifrado=NULL WHERE Estado='active' AND AtualizadaEm<?").run(draftCutoffMs);
     const respostas = Number(
       db.prepare('DELETE FROM Respostas WHERE IdAvaliacao IN (SELECT IdAvaliacao FROM Avaliacao WHERE substr(Data,1,10)<?)').run(cutoffDate).changes
     );
