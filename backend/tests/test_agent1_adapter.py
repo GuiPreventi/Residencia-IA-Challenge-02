@@ -1,6 +1,9 @@
+import contextlib
 import importlib.util
+import io
 import json
 from pathlib import Path
+import re
 import unittest
 from unittest import mock
 
@@ -507,6 +510,60 @@ class AdapterAFDTests(unittest.TestCase):
                 self.assertIn('SEM preâmbulo', prompts[idx])
             else:
                 self.assertIn(f'"{expected}"', prompts[idx])
+
+    def test_afd_timer_telemetry_logs_start_turns_and_terminal_states_without_user_text(self):
+        timer_re = re.compile(
+            r'^\[AFD-TIMER\] session=\S+ \| turno=\d+ \| estado=[A-Z0-9_/]+ \| turno_s=\d+\.\d{2} \| total=\d{2}:\d{2}$'
+        )
+
+        # 1) Fluxo até ABORTED
+        buf_abort = io.StringIO()
+        with contextlib.redirect_stderr(buf_abort):
+            s_abort = self._new_session()
+            s_abort.start()
+            s_abort.responder('SEGREDO_USUARIO_123 às vezes')
+            s_abort.responder('sair')
+        lines_abort = [line for line in buf_abort.getvalue().splitlines() if line.strip()]
+        self.assertEqual(len(lines_abort), 3)
+        for line in lines_abort:
+            self.assertRegex(line, timer_re)
+            self.assertNotIn('SEGREDO_USUARIO_123', line)
+            self.assertNotIn('sair', line)
+        self.assertIn('turno=0 | estado=P1_EXAUSTAO/ASKING', lines_abort[0])
+        self.assertIn('turno=1 | estado=P1_EXAUSTAO/ASKING', lines_abort[1])
+        self.assertIn('turno=2 | estado=ABORTED', lines_abort[2])
+
+        # 2) Fluxo até RISK
+        buf_risk = io.StringIO()
+        with contextlib.redirect_stderr(buf_risk):
+            s_risk = self._new_session()
+            s_risk.start()
+            s_risk.responder('SEGREDO_CRISE_456 quero morrer')
+        lines_risk = [line for line in buf_risk.getvalue().splitlines() if line.strip()]
+        self.assertEqual(len(lines_risk), 2)
+        for line in lines_risk:
+            self.assertRegex(line, timer_re)
+            self.assertNotIn('SEGREDO_CRISE_456', line)
+            self.assertNotIn('quero morrer', line)
+        self.assertIn('turno=0 | estado=P1_EXAUSTAO/ASKING', lines_risk[0])
+        self.assertIn('turno=1 | estado=RISK', lines_risk[1])
+
+        # 3) Fluxo completo até COMPLETED (12 itens)
+        buf_done = io.StringIO()
+        with contextlib.redirect_stderr(buf_done):
+            s_done = self._new_session()
+            s_done.start()
+            for _ in range(12):
+                s_done.responder('SEGREDO_COMPLETO_789 nunca')
+        lines_done = [line for line in buf_done.getvalue().splitlines() if line.strip()]
+        self.assertEqual(len(lines_done), 13)
+        for idx, line in enumerate(lines_done):
+            self.assertRegex(line, timer_re)
+            self.assertIn(f'turno={idx} |', line)
+            self.assertNotIn('SEGREDO_COMPLETO_789', line)
+            self.assertNotIn('nunca', line)
+        self.assertIn('turno=0 | estado=P1_EXAUSTAO/ASKING', lines_done[0])
+        self.assertIn('turno=12 | estado=COMPLETED', lines_done[-1])
 
 
 if __name__ == '__main__':

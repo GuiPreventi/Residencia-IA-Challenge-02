@@ -9,6 +9,7 @@ const activeStates=['active','incomplete'];
 const mean=values=>values.length?Math.round(values.reduce((sum,n)=>sum+n,0)/values.length*100)/100:null;
 const sem=values=>values.length<2?null:Math.round(Math.sqrt(values.reduce((sum,n)=>sum+(n-values.reduce((a,b)=>a+b,0)/values.length)**2,0)/(values.length-1))/Math.sqrt(values.length)*100)/100;
 const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());
+const formatTotal=ms=>{const s=Math.max(0,Math.floor(ms/1000));return `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;};
 
 export function createChat({db,fail,json,workerFactory=createAgentWorker}){
   const sessions=new Map(),starting=new Set();
@@ -19,7 +20,13 @@ export function createChat({db,fail,json,workerFactory=createAgentWorker}){
       const row=db.prepare('SELECT IdAvaliacao FROM ConversaAgente1 WHERE IdConversa=? AND Estado IN (?,?)').get(id,'active','incomplete');
       if(row?.IdAvaliacao)db.prepare('DELETE FROM Avaliacao WHERE IdAvaliacao=? AND ScoreGeral IS NULL').run(row.IdAvaliacao);
     }
-    const memory=sessions.get(id);if(memory){memory.worker?.stop();memory.messages=[];sessions.delete(id);}
+    const memory=sessions.get(id);
+    if(memory){
+      if(state==='cancelled'&&!memory.closed&&memory.publicId){
+        console.log(`[AFD-TIMER] session=${String(memory.publicId).slice(0,12)} | turno=${memory.turns||0} | estado=ABORTED | turno_s=0.00 | total=${formatTotal(Date.now()-(memory.startedAt||Date.now()))}`);
+      }
+      memory.worker?.stop();memory.messages=[];sessions.delete(id);
+    }
     db.prepare('UPDATE ConversaAgente1 SET Estado=?,AtualizadaEm=? WHERE IdConversa=? AND Estado IN (?,?)').run(state,Date.now(),id,'active','incomplete');
   }
   function cancelUser(userId){for(const row of db.prepare('SELECT IdConversa FROM ConversaAgente1 WHERE IdUsuario=?').all(userId))clear(row.IdConversa,'cancelled');}
@@ -47,6 +54,7 @@ export function createChat({db,fail,json,workerFactory=createAgentWorker}){
     const memory=sessions.get(id);if(!memory)fail(409,'A conversa expirou. Inicie uma nova conversa.');
     if(memory.busy)fail(409,'Aguarde a resposta anterior.');
     memory.busy=true;
+    if(command?.operation==='message')memory.turns=(memory.turns||0)+1;
     try{
       const result=await memory.worker.call(command);
       validSession(user);
@@ -91,7 +99,7 @@ export function createChat({db,fail,json,workerFactory=createAgentWorker}){
       try{
         const id=randomToken(),now=Date.now();
         db.prepare('INSERT INTO ConversaAgente1(IdConversa,IdUsuario,IdEquipe,Estado,ConsentimentoEm,AtualizadaEm) VALUES (?,?,?,?,?,?)').run(id,user.IdUsuario,user.IdEquipe,'active',now,now);
-        const worker=workerFactory();sessions.set(id,{worker,messages:[],busy:false,updated:now,answered:0});
+        const worker=workerFactory();sessions.set(id,{worker,messages:[],busy:false,updated:now,startedAt:now,turns:0,publicId:user.PublicId,answered:0});
         const team=user.IdEquipe?db.prepare('SELECT NomeEquipe FROM Equipe WHERE IdEquipe=?').get(user.IdEquipe):null;
         const conversation=await advance(user,id,{operation:'start',context:{publicId:user.PublicId,teamId:user.IdEquipe,teamName:team?.NomeEquipe||null}});
         json(res,201,{conversation});return true;

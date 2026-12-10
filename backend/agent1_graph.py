@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import json
 import re
+import sys
+import time
 import uuid
 from typing import Any, TypedDict
 
@@ -770,6 +772,27 @@ def build_agent1_graph(
     return builder.compile(checkpointer=checkpointer or MemorySaver())
 
 
+def format_duration(seconds: float) -> str:
+    """Formata segundos acumulados no padrão mm:ss."""
+    total_sec = max(0, int(seconds))
+    mins, secs = divmod(total_sec, 60)
+    return f"{mins:02d}:{secs:02d}"
+
+
+def format_afd_timer(
+    session_id: str,
+    turno: int,
+    estado: str,
+    turno_s: float,
+    total_s: float,
+) -> str:
+    """Monta a linha de telemetria de tempo do AFD sem expor mensagens."""
+    return (
+        f"[AFD-TIMER] session={session_id} | turno={turno} | estado={estado} | "
+        f"turno_s={max(0.0, turno_s):.2f} | total={format_duration(total_s)}"
+    )
+
+
 class Agent1GraphSession:
     """Fachada com memória em checkpoint LangGraph para o worker JSON-lines."""
 
@@ -788,6 +811,8 @@ class Agent1GraphSession:
         self.graph = build_agent1_graph(agent_module, client, checkpointer=self.checkpointer)
         self._config = {"configurable": {"thread_id": self.public_id}}
         self._started = False
+        self._started_at: float | None = None
+        self._turn_count: int = 0
 
     def _initial_state(self) -> InterviewState:
         return {
@@ -821,15 +846,43 @@ class Agent1GraphSession:
         snapshot = self.graph.get_state(self._config)
         return dict(snapshot.values) if snapshot and snapshot.values else {}
 
+    def _log_timer(self, turno: int, turno_s: float, total_s: float) -> None:
+        st = self.state
+        pillar = str(st.get("pillar") or "UNKNOWN")
+        if pillar in TERMINAL_PILLARS:
+            estado = pillar
+        else:
+            substate = str(st.get("substate") or "ASKING")
+            estado = f"{pillar}/{substate}"
+        session_tag = str(self.public_id)[:12]
+        print(
+            format_afd_timer(session_tag, turno, estado, turno_s, total_s),
+            file=sys.stderr,
+            flush=True,
+        )
+
     def start(self) -> list[str]:
+        t0 = time.monotonic()
+        self._started_at = t0
+        self._turn_count = 0
         result = self.graph.invoke(self._initial_state(), config=self._config)
         self._started = True
+        now = time.monotonic()
+        self._log_timer(0, now - t0, now - self._started_at)
         return list(result.get("replies") or [])
 
     def responder(self, fala: str) -> list[str]:
         if not self._started:
             raise ValueError("Conversa não iniciada.")
+        already_terminal = self.state.get("pillar") in TERMINAL_PILLARS
+        t0 = time.monotonic()
+        if self._started_at is None:
+            self._started_at = t0
         result = self.graph.invoke({"pending_input": str(fala or "")}, config=self._config)
+        if not already_terminal:
+            self._turn_count += 1
+            now = time.monotonic()
+            self._log_timer(self._turn_count, now - t0, now - self._started_at)
         return list(result.get("replies") or [])
 
     def snapshot(self, replies: list[str] | None = None) -> dict[str, Any]:

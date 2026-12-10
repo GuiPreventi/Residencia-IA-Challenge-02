@@ -10,9 +10,15 @@ export function createAgentWorker(){
   const env=Object.fromEntries(names.filter(name=>process.env[name]!==undefined).map(name=>[name,process.env[name]]));
   Object.assign(env,{PYTHONIOENCODING:'utf-8',PYTHONUNBUFFERED:'1'});
   const child=spawn(pythonExecutable(),[path.join(projectRoot,'backend/agent1_worker.py')],{cwd:projectRoot,env,windowsHide:true,stdio:['pipe','pipe','pipe']});
-  let buffer='',pending=null,stopped=false;
+  let buffer='',errBuffer='',pending=null,stopped=false;
   function stop(reason){if(stopped)return;stopped=true;child.stdin.end();child.kill();if(pending){clearTimeout(pending.timer);pending.reject(reason?.status?reason:unavailable());pending=null;}}
-  child.on('error',stop);child.on('close',stop);child.stdin.on('error',stop);child.stderr.resume();
+  child.on('error',stop);child.on('close',stop);child.stdin.on('error',stop);
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data',chunk=>{
+    errBuffer+=chunk;if(errBuffer.length>64*1024)errBuffer=errBuffer.slice(-32*1024);
+    let end;
+    while((end=errBuffer.indexOf('\n'))>=0){const line=errBuffer.slice(0,end).replace(/\r$/,'');errBuffer=errBuffer.slice(end+1);if(line.startsWith('[AFD-TIMER]'))console.log(line);}
+  });
   child.stdout.setEncoding('utf8');
   child.stdout.on('data',chunk=>{
     buffer+=chunk;if(buffer.length>2*1024*1024){stop();return;}
