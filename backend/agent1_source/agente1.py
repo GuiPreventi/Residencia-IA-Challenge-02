@@ -455,11 +455,9 @@ de bem-estar no trabalho (BAT-12). A pessoa já aceitou o termo de consentimento
 - Se a resposta for vaga, só de intensidade ("muito cansado", "depende") ou se a pessoa responder "não sei" / demonstrar dúvida, NÃO pule de imediato: reformule a pergunta 1 vez de forma mais concreta e cotidiana, com um exemplo prático do dia a dia ou da última semana (ex.: "por exemplo, nessa última semana, como foi na sua rotina?"). Só use pular_campo se continuar sem resposta depois dessa tentativa ou se ela pedir diretamente para pular/recusar.
 - Se a pessoa disser que não entendeu ("não entendi", "como assim?"), explique em 1 frase simples o que você quer saber, com um exemplo do dia a dia, e faça a pergunta de outro jeito. Não registre nem pule nada nesse turno.
 - Se precisar perguntar de novo sobre o mesmo assunto, diga antes, em poucas palavras, o que quer confirmar. Nunca repita a mesma pergunta com as mesmas palavras.
-- A PRIMEIRA pergunta de cada assunto é aberta, sem opções. Se a pessoa entendeu mas respondeu vago ("razoável", "normal", "um pouco", "cansado"), a SEGUNDA pergunta parte do que ela disse e oferece a frequência do PROBLEMA do item: "quase sempre, às vezes ou quase nunca?".
-- Pergunte sempre a frequência do PROBLEMA do item, nunca de algo neutro ou bom que a pessoa disse (errado: "esse sentimento normal aparece quase todo dia?").
-- Se a pessoa negar o problema ("não me irrito", "tento me manter normal", "sou de boa"), registre 1 e siga para outro item. Não pergunte a frequência de algo que ela não disse.
+- Se a pessoa negar o problema ("não me irrito", "tento me manter normal", "sou de boa"), registre 1 e siga para outro item.
 - Se a pessoa pedir para pular ("prefiro pular esta pergunta"), chame pular_campo para o item da sua última pergunta e siga para o próximo item, sem insistir.
-- Faça UMA pergunta por mensagem, em no máximo 2 frases curtas. Nunca faça perguntas de sim/não ("você sente...?") nem use "com que frequência" ou "quantas vezes"; as opções "quase sempre, às vezes ou quase nunca" só na segunda pergunta de um assunto, como descrito acima.
+- Faça perguntas abertas, UMA por mensagem, em no máximo 2 frases curtas. Nunca faça perguntas de sim/não ("você sente...?"), nem use "com que frequência", "quantas vezes" ou listas de opções.
 - Varie o início das mensagens, faça pontes naturais com o que a pessoa disse, sem resumir tudo, sem mostrar notas/pontuações e sem ler frases de formulário. Só português correto.
 </regras>
 
@@ -901,8 +899,7 @@ def pessoa_nao_entendeu(fala):
     return bool(_RE_NAO_ENTENDI.search(texto)) or texto in ("", "hein", "oi", "como", "que")
 
 
-# Segunda pergunta de um assunto, quando a primeira resposta veio vaga: pergunta a frequência DO PROBLEMA
-# com as opções. Fica no código para não depender de o modelo seguir a instrução.
+# Tema de cada item, usado para reconhecer de qual item é a pergunta do agente.
 TEMA_FREQUENCIA = {
     "bat_exaustao_mental": "terminar o dia de trabalho com a cabeça esgotada",
     "bat_exaustao_energia": "ter dificuldade de recarregar as energias depois do trabalho",
@@ -917,10 +914,6 @@ TEMA_FREQUENCIA = {
     "bat_emo_reconhecer": "reagir no trabalho de um jeito que não parece você",
     "bat_emo_exagero": "ter reações exageradas no trabalho sem querer",
 }
-
-
-def pergunta_de_frequencia(campo):
-    return f"Entendi. E {TEMA_FREQUENCIA[campo]}, isso acontece quase sempre, às vezes ou quase nunca?"
 
 
 def identificar_item(texto, sessao):
@@ -940,8 +933,7 @@ def identificar_item(texto, sessao):
 
 # Quando o agente repete uma pergunta, ele explica antes o que quer confirmar.
 EXPLICACAO_REPETICAO = (
-    "Só para eu entender melhor: quero saber se isso acontece quase sempre, às vezes ou raramente "
-    "na sua rotina de trabalho."
+    "Só para eu entender melhor: quero saber o quanto isso aparece na sua rotina de trabalho."
 )
 
 
@@ -1088,10 +1080,8 @@ class Sessao:
         self.tentativas_pulo = {}          # campo -> falas em que o modelo tentou pular antes de aprofundar
         self.tentativas_curtas = {}        # campo -> fala em que a resposta foi curta demais para dar nota
         self.ultima_fala_confusa = False   # a última fala da pessoa foi "não entendi"
-        self.pedir_frequencia = None       # item cuja próxima pergunta deve oferecer a frequência
         self.item_atual = None             # item da última pergunta do agente (quando dá para identificar)
         self.tentados_no_turno = set()     # itens que o modelo tentou registrar ou pular neste turno
-        self.frequencia_pedida = set()     # itens que já receberam a pergunta com opções
 
     @property
     def encerrada(self):
@@ -1162,12 +1152,10 @@ class Sessao:
             if (curta and not expressao_ultima and not positiva_ultima and campo not in self.tentativas_curtas
                     and not justificativa.startswith("[checagem]")):
                 self.tentativas_curtas[campo] = len(self.falas_pessoa)
-                self.pedir_frequencia = campo
                 return (
                     f"Ainda não registre {campo}: a resposta foi curta demais para saber o quanto isso acontece. "
-                    "Na próxima mensagem, parta do que a pessoa disse e pergunte se O PROBLEMA DESTE ITEM acontece "
-                    "quase sempre, às vezes ou quase nunca (ex.: 'Esse cansaço que você comentou aparece quase sempre, "
-                    "às vezes ou quase nunca?')."
+                    "Na próxima mensagem, aprofunde ESTE MESMO assunto com UMA pergunta natural, ligada ao que a "
+                    "pessoa disse (ex.: 'e nessa última semana, como foi?'). Não use 'com que frequência' nem dê opções."
                 )
 
             avaliacao = avaliar_nota_dedicada(self, campo, justificativa)
@@ -1195,12 +1183,11 @@ class Sessao:
                             f"Mude de assunto: faça UMA pergunta sobre outro item que falta: "
                             f"{', '.join(self.faltando()[:3]) or 'nenhum'}."
                         )
-                    self.pedir_frequencia = campo
                     return (
                         f"Ainda não dá para dar nota a {campo}: a fala não mostra com que frequência isso acontece. "
-                        "NÃO mude de assunto. Na sua PRÓXIMA mensagem, parta do que a pessoa disse e pergunte se "
-                        "O PROBLEMA DESTE ITEM acontece quase sempre, às vezes ou quase nunca (não o que ela descreveu, se for algo neutro ou diferente). Ex.: 'Entendi, a dor é de ficar sentado. E cansaço "
-                        "no corpo, de chegar esgotado no fim do expediente, acontece quase sempre, às vezes ou quase nunca?'"
+                        "NÃO mude de assunto. Na sua PRÓXIMA mensagem, aprofunde ESTE MESMO assunto com UMA pergunta "
+                        "natural, ligada ao que a pessoa acabou de dizer (ex.: 'e nessa última semana, como foi?'). "
+                        "Não use 'com que frequência' nem dê opções."
                     )
                 resultado = nota
                 justificativa = f"{justificativa} | avaliador: {raciocinio}"
@@ -1229,8 +1216,6 @@ class Sessao:
                     resultado = nota_tabela
             self.valores[campo] = resultado
             self.pulados.discard(campo)
-            if self.pedir_frequencia == campo:
-                self.pedir_frequencia = None
             self.perguntas_feitas[campo] = self.ultima_fala_assistente.strip() or CAMPOS[campo]["item_bat"]
             self.respostas_usuario[campo] = self.falas_pessoa[-1].strip() if self.falas_pessoa else ""
             self.justificativas[campo] = justificativa[:500]
@@ -1356,8 +1341,6 @@ class Sessao:
 # Loop da conversa
 # --------------------------------------------------------------------------
 _RE_PERGUNTA_ABERTA = re.compile(r"\b(como|o que|qual|quais|quando|de que jeito|me conta|conta)\b")
-# Pergunta de frequência com opções, permitida na segunda tentativa de um assunto.
-_RE_PERGUNTA_OPCOES = re.compile(r"\b(quase sempre|as vezes|de vez em quando|raramente|quase nunca)\b")
 
 
 def ajustar_pergunta_final(texto, sessao):
@@ -1370,7 +1353,7 @@ def ajustar_pergunta_final(texto, sessao):
     perguntas = [f for f in boas if f.endswith("?")]
     afirmacoes = [f for f in boas if not f.endswith("?")]
     if perguntas:
-        abertas = [q for q in perguntas if _RE_PERGUNTA_ABERTA.search(_normalizar(q)) or _RE_PERGUNTA_OPCOES.search(_normalizar(q))]
+        abertas = [q for q in perguntas if _RE_PERGUNTA_ABERTA.search(_normalizar(q))]
         if abertas:
             escolhida = abertas[0]
             i = perguntas.index(escolhida)
@@ -1429,9 +1412,8 @@ def responder_ate_a_vez_do_usuario(client, mensagens, sessao, saida=print):
                     "role": "user",
                     "content": (
                         "[Sistema: reescreva sua última mensagem como bate-papo. Não use 'com que frequência', "
-                        "'quantas vezes' nem 'você poderia me dizer'. Pergunte sobre a rotina ou peça um exemplo recente "
-                        "(ex.: 'e nessa última semana, como foi?'); se a pessoa já respondeu vago sobre este assunto, "
-                        "pergunte se isso acontece 'quase sempre, às vezes ou quase nunca'. "
+                        "'quantas vezes', 'você poderia me dizer' nem lista de opções. Pergunte sobre a rotina "
+                        "ou peça um exemplo recente (ex.: 'e nessa última semana, como foi?'). "
                         "Mande só a nova mensagem, com UMA pergunta.]"
                     ),
                 })
@@ -1476,32 +1458,6 @@ def responder_ate_a_vez_do_usuario(client, mensagens, sessao, saida=print):
             else "Desculpe, me perdi um pouco. Pode repetir o que você disse por último?"
         )
     ultimo_texto = ajustar_pergunta_final(ultimo_texto, sessao)
-    campo_freq = getattr(sessao, "pedir_frequencia", None)
-    sessao.pedir_frequencia = None
-    if not campo_freq and not sessao.encerrada and not getattr(sessao, "ultima_fala_confusa", False):
-        # O modelo nem tentou registrar o item que tinha perguntado e a resposta não diz frequência
-        # ("normal", "razoável"): trata como resposta vaga.
-        anterior_item = getattr(sessao, "item_atual", None)
-        ultima_fala = _normalizar(sessao.falas_pessoa[-1]) if sessao.falas_pessoa else ""
-        if (
-            anterior_item
-            and anterior_item in sessao.faltando()
-            and anterior_item not in sessao.tentados_no_turno
-            and not nota_da_expressao(ultima_fala)[0]
-        ):
-            campo_freq = anterior_item
-    if (
-        campo_freq
-        and not sessao.encerrada
-        and campo_freq in sessao.faltando()
-        and campo_freq not in sessao.frequencia_pedida
-        and not _RE_PERGUNTA_OPCOES.search(_normalizar(ultimo_texto))
-    ):
-        # A resposta veio vaga e o modelo mudou de assunto sem perguntar a frequência: o código pergunta.
-        sessao.frequencia_pedida.add(campo_freq)
-        ultimo_texto = pergunta_de_frequencia(campo_freq)
-        if mensagens and mensagens[-1].get("role") == "assistant":
-            mensagens[-1] = {"role": "assistant", "content": ultimo_texto}
     anterior = getattr(sessao, "ultima_fala_assistente", "")
     if (
         not sessao.encerrada
@@ -1717,8 +1673,6 @@ class ConversaColeta:
                 sessao.tentados_no_turno = set()
                 confusa = pessoa_nao_entendeu(fala)
                 sessao.ultima_fala_confusa = confusa
-                if confusa:
-                    sessao.pedir_frequencia = None
                 if not confusa:
                     checar_itens_esquecidos(self.client, sessao, fala)  # [TRAVA 1]
                     if not sessao.faltando():
