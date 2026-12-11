@@ -13,8 +13,8 @@ const heading=(title,description)=>`<div class="section-heading"><div><h1>${titl
 export async function renderView(view,context) {
   const {request,ui}=context; const e=ui.escape;
   personal=view==='mine';
-  if(personal) return renderPersonalAnalysis(context);
   if(selected) return detail(context);
+  if(personal) return renderPersonalAnalysis(context);
   if(!team){const {teams}=await request('/rh/teams');return heading('Relatórios de equipes','Selecione uma equipe para consultar as análises por data.')+(teams.length?`<div class="report-list">${teams.map(t=>`<button class="report-list-item" data-portal="open-team" data-id="${t.id}" data-name="${e(t.nome)}"><span><strong>${e(t.nome)}${!t.ativa?' · Arquivada':''}</strong><small>${t.relatorios} relatórios disponíveis</small></span>${ui.icon('grid')}</button>`).join('')}</div>`:'<div class="empty-panel"><h2>Nenhuma equipe cadastrada.</h2><p>As equipes cadastradas pelo ADM aparecerão aqui.</p></div>');}
   const {reports}=await request(`/rh/teams/${team.id}/reports`);
   return `<button class="text-button report-back" data-portal="back-teams">Todas as equipes</button>${heading(e(team.name),'Análises organizadas pela semana de referência.')}<form id="portal-generate-team" class="report-controls"><label for="week-date">Uma data da semana desejada<input type="date" id="week-date" name="date" required value="${today()}"></label><button class="primary">Gerar análise semanal</button></form>${reports.length?`<div class="report-list">${reports.map(r=>`<button class="report-list-item" data-portal="open-team-report" data-id="${r.id}"><span><strong>${e(r.data)}</strong><small>${r.inicio?'Relatório semanal':'Relatório legado'}</small></span>${ui.icon('eye')}</button>`).join('')}</div>`:'<div class="empty-panel"><h2>Nenhuma análise nesta equipe.</h2><p>Selecione a semana e gere a análise quando houver pelo menos cinco participantes com avaliações datadas.</p></div>'}`;
@@ -35,9 +35,10 @@ export async function handleClick(action,button,context) {
   if(action==='open-own'||action==='open-team-report'){selected=Number(button.dataset.id);await context.render({focus:true});}
   if(action==='back-teams'){team=null;selected=null;await context.render({focus:true});}
   if(action==='back-reports'){selected=null;await context.render({focus:true});}
-  if(action==='generate-own'){button.disabled=true;context.showNotice('Gerando análise. Aguarde a consulta ao agente…','pending');await context.request(`/me/evaluations/${selected}/generate`,{method:'POST',body:{}});await context.render();context.showNotice('Análise gerada.','success');}
+  if(action==='generate-own'){const targetId=Number(button.dataset.id)||selected;if(!targetId)return;button.disabled=true;context.showNotice('Gerando análise. Aguarde a consulta ao agente…','pending');await context.request(`/me/evaluations/${targetId}/generate`,{method:'POST',body:{}});await context.render();context.showNotice('Análise gerada.','success');}
   if(action==='download-pdf'||action==='download-html'){
-    button.disabled=true;const format=action==='download-pdf'?'pdf':'html';const path=personal?`/me/evaluations/${selected}`:`/rh/reports/${selected}`;
+    const targetId=Number(button.dataset.id)||selected;if(!targetId)return;
+    button.disabled=true;const format=action==='download-pdf'?'pdf':'html';const path=personal?`/me/evaluations/${targetId}`:`/rh/reports/${targetId}`;
     const response=await fetch('/api'+path+'/'+format,{credentials:'same-origin'});if(!response.ok){const error=await response.json();throw Error(error.error);}const url=URL.createObjectURL(await response.blob());const link=document.createElement('a');link.href=url;link.download=`relatorio-niksen.${format}`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
 }

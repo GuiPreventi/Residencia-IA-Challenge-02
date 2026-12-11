@@ -62,6 +62,10 @@ async function anonymizeExplainability(bridge,explicabilidade) {
 export function createReports({ getChart=chart, bridge=pythonBridge }={}) {
   const chartCache=new Map();
   const revision=evaluations=>createHash('sha256').update(JSON.stringify(evaluations)).digest('hex');
+  function personalRevision(db,userId,evaluations){
+    const snapshots=db.prepare('SELECT s.IdAvaliacao AS id,length(s.Payload) AS size FROM RelatorioSnapshot s JOIN Avaliacao a ON a.IdAvaliacao=s.IdAvaliacao WHERE a.IdUsuario=? ORDER BY s.IdAvaliacao').all(userId);
+    return revision({evaluations,snapshots});
+  }
   function personalChart(userId,history) {
     const key=userId+':'+revision(history),now=Date.now();
     for(const [id,entry] of chartCache)if(entry.until<=now)chartCache.delete(id);
@@ -86,10 +90,25 @@ export function createReports({ getChart=chart, bridge=pythonBridge }={}) {
     if(format==='html'){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Content-Disposition':'attachment; filename="relatorio-niksen.html"','Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox"});res.end(html);return;}
     const {pdf}=await bridge({operation:'pdf',html});res.writeHead(200,{'Content-Type':'application/pdf','Content-Disposition':'attachment; filename="relatorio-niksen.pdf"','Cache-Control':'no-store'});res.end(Buffer.from(pdf,'base64'));
   }
-  return async ({req,res,url,user,db,data}) => {
+  async function generatePersonalReport(db,user,evaluationId) {
+    const dados=ownData(db,user,evaluationId);
+    const row=db.prepare('SELECT * FROM Avaliacao WHERE IdAvaliacao=? AND IdUsuario=?').get(dados.id_avaliacao,user.IdUsuario);
+    if(!assessmentState(db,row).pronta)fail(409,'Termine a conversa e responda todos os 12 itens para concluir a análise. Os scores também precisam estar salvos pelo Agente 1.');
+    const all=userAssessments(db,user.IdUsuario);const index=all.findIndex(a=>a.id===dados.id_avaliacao);
+    dados.historico=all.slice(0,index+1).filter(a=>a.pronta).map(a=>({data:a.data,score_geral:a.score_geral}));
+    return generate('own:'+dados.id_avaliacao,async()=>{
+      const grafico_b64=await getChart(dados.historico,true);
+      const result=await bridge({operation:'analyze',dados:{...dados,respostas:dados.respostas.map(r=>({pilar:r.pilar,pergunta:r.pergunta,nota:r.nota}))},grafico_b64,individual:true});
+      const value=personalSnapshot({dados,analise:result.analise,fontes:result.fontes,grafico_b64,geradoEm:new Date().toISOString()},user.PublicId);
+      value.dados.margem_erro=dados.margem_erro;
+      db.prepare('INSERT INTO RelatorioSnapshot(IdAvaliacao,Payload) VALUES (?,?) ON CONFLICT(IdAvaliacao) DO UPDATE SET Payload=excluded.Payload').run(dados.id_avaliacao,encrypt(JSON.stringify(value)));
+      return value;
+    });
+  }
+  const handler = async ({req,res,url,user,db,data}) => {
     const p=url.pathname,method=req.method;
     if(p==='/api/me/acompanhamento/version'&&method==='GET'){
-      json(res,200,{version:revision(userAssessments(db,user.IdUsuario))});return true;
+      json(res,200,{version:personalRevision(db,user.IdUsuario,userAssessments(db,user.IdUsuario))});return true;
     }
     if(p==='/api/me/acompanhamento'&&method==='GET'){
       const evaluations=userAssessments(db,user.IdUsuario);
@@ -100,7 +119,18 @@ export function createReports({ getChart=chart, bridge=pythonBridge }={}) {
       const history=evaluations.slice(0,index+1).filter(a=>a.pronta).map(a=>({data:a.data,score_geral:a.score_geral})).slice(-1000);
       let grafico_b64=null,erro_grafico=null;
       if(history.length>=2){try{grafico_b64=await personalChart(user.IdUsuario,history);}catch{erro_grafico='Não foi possível carregar o gráfico. Tentaremos novamente automaticamente.';}}
-      json(res,200,{acompanhamento:{version:revision(evaluations),avaliacao:selected||null,avaliacoes:evaluations.map(a=>({id:a.id,data:a.data,completa:a.completa})),historico:history,grafico_b64,erro_grafico}});return true;
+      let analise=null,fontes=[],gerado_em=null,respostas=[];
+      if(selected){
+        const saved=db.prepare('SELECT Payload FROM RelatorioSnapshot WHERE IdAvaliacao=?').get(selected.id);
+        if(saved){
+          try{
+            const decoded=personalSnapshot(parse(decrypt(saved.Payload)),user.PublicId);
+            analise=decoded.analise??null;fontes=decoded.fontes??[];gerado_em=decoded.geradoEm??null;
+          }catch{analise=null;fontes=[];gerado_em=null;}
+        }
+        if(selected.pronta)respostas=redactEmails(interactions(db,selected.id));
+      }
+      json(res,200,{acompanhamento:{version:personalRevision(db,user.IdUsuario,evaluations),avaliacao:selected||null,avaliacoes:evaluations.map(a=>({id:a.id,data:a.data,completa:a.completa})),historico:history,grafico_b64,erro_grafico,analise,fontes,gerado_em,respostas}});return true;
     }
     if(p.startsWith('/api/rh/')) {
       if(!user.IsRH||user.IsADM)fail(403,'Relatórios de equipe são exclusivos do RH. O ADM não tem acesso.');
@@ -135,11 +165,8 @@ export function createReports({ getChart=chart, bridge=pythonBridge }={}) {
     const mine=p.match(/^\/api\/me\/evaluations\/(\d+)(?:\/(generate|pdf|html))?$/);
     if(mine){const dados=ownData(db,user,mine[1]);const saved=db.prepare('SELECT Payload FROM RelatorioSnapshot WHERE IdAvaliacao=?').get(dados.id_avaliacao);let snapshot=personalSnapshot(saved?parse(decrypt(saved.Payload)):{dados,analise:null,fontes:[],grafico_b64:null},user.PublicId);snapshot.dados.margem_erro??=dados.margem_erro;
       if(mine[2]==='generate'&&method==='POST'){
-        const row=db.prepare('SELECT * FROM Avaliacao WHERE IdAvaliacao=? AND IdUsuario=?').get(dados.id_avaliacao,user.IdUsuario);
-        if(!assessmentState(db,row).pronta)fail(409,'Termine a conversa e responda todos os 12 itens para concluir a análise. Os scores também precisam estar salvos pelo Agente 1.');
-        const all=userAssessments(db,user.IdUsuario);const index=all.findIndex(a=>a.id===dados.id_avaliacao);
-        dados.historico=all.slice(0,index+1).filter(a=>a.pronta).map(a=>({data:a.data,score_geral:a.score_geral}));
-        snapshot=await generate('own:'+dados.id_avaliacao,async()=>{const grafico_b64=await getChart(dados.historico,true);const result=await bridge({operation:'analyze',dados:{...dados,respostas:dados.respostas.map(r=>({pilar:r.pilar,pergunta:r.pergunta,nota:r.nota}))},grafico_b64,individual:true});const value=personalSnapshot({dados,analise:result.analise,fontes:result.fontes,grafico_b64,geradoEm:new Date().toISOString()},user.PublicId);value.dados.margem_erro=dados.margem_erro;db.prepare('INSERT INTO RelatorioSnapshot(IdAvaliacao,Payload) VALUES (?,?) ON CONFLICT(IdAvaliacao) DO UPDATE SET Payload=excluded.Payload').run(dados.id_avaliacao,encrypt(JSON.stringify(value)));return value;});json(res,200,{report:snapshot});return true;
+        snapshot=await generatePersonalReport(db,user,dados.id_avaliacao);
+        json(res,200,{report:snapshot});return true;
       }
       if(method==='GET'){
         const state=assessmentState(db,db.prepare('SELECT * FROM Avaliacao WHERE IdAvaliacao=?').get(dados.id_avaliacao));
@@ -149,4 +176,5 @@ export function createReports({ getChart=chart, bridge=pythonBridge }={}) {
     }
     return false;
   };
+  return Object.assign(handler, { generatePersonalReport });
 }

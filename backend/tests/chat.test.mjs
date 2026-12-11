@@ -9,12 +9,28 @@ import {encrypt,decrypt,hashPassword,loginIndex} from '../security.mjs';
 const db=openDatabase(':memory:'),sessions={};
 const keys=Object.keys(JSON.parse(fs.readFileSync(new URL('../agent1-items.json',import.meta.url),'utf8')));
 let server,base,api,calls=[],next=null,conversation;
+let analyzeCalls=0,renderPayloads=[];
+const bridge=async payload=>{
+  if(payload.operation==='analyze'){
+    analyzeCalls++;
+    return {analise:{analise_scores_e_historico:'Análise individual gerada pelo Agente 2',pontos_de_atencao:['Atenção à exaustão'],conclusao_individual:'Conclusão exploratória individual'},fontes:['NR-01 / BAT-12']};
+  }
+  if(payload.operation==='render'){
+    renderPayloads.push(payload);
+    return {html:'<html><body>Relatório individual</body></html>'};
+  }
+  if(payload.operation==='pdf'){
+    return {pdf:Buffer.from('%PDF-1.4 fixture').toString('base64')};
+  }
+  throw Error('unexpected bridge op');
+};
+const reportsFactory=()=>createReports({getChart:async()=>null,bridge});
 const result=(state='active',count=0)=>({ok:true,state,messages:['Mensagem de teste do coletor'],answered:count,answers:keys.slice(0,count).map(key=>({key,nota:3}))});
 function factory(){return {stop(){},async call(command){calls.push(command);if(next){const work=next;next=null;return typeof work==='function'?work(command):work;}return result();}};}
 before(async()=>{
   const hash=await hashPassword('fixture-password-2026!');db.prepare('INSERT INTO Equipe(NomeEquipe) VALUES (?)').run('Equipe cadastrada pelo ADM');
   for(const name of ['person','other'])db.prepare('INSERT INTO Usuario(Login,LoginHash,Senha,TrocarSenha,IdEquipe) VALUES (?,?,?,0,1)').run(encrypt(name+'@fixture.test'),loginIndex(name+'@fixture.test'),hash);
-  api=createApi({db,agentWorkerFactory:factory,reports:createReports({getChart:async()=>null})});
+  api=createApi({db,agentWorkerFactory:factory,reports:reportsFactory()});
   server=http.createServer((req,res)=>api.route(req,res));await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));base=`http://127.0.0.1:${server.address().port}`;
   for(const name of ['person','other']){const response=await fetch(base+'/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:name+'@fixture.test',password:'fixture-password-2026!'})});const data=await response.json();sessions[name]={cookie:response.headers.get('set-cookie').split(';')[0],csrf:data.csrf};}
 });
@@ -47,7 +63,13 @@ test('Reenvio não duplica o turno; 12 itens geram avaliação do titular e a ex
   assert.equal(a.IdUsuario,1);assert.equal(a.IdEquipeColeta,1);assert.equal(a.ScoreGeral,3);assert.equal(a.ItensFaltantes,0);assert.match(a.Data,/^\d{4}-\d{2}-\d{2}$/);
   const stored=db.prepare('SELECT * FROM Respostas WHERE IdAvaliacao=?').all(a.IdAvaliacao);assert.equal(stored.length,12);assert.ok(!JSON.stringify(stored).includes('PRIVATE ORIGINAL'));
   assert.equal(decrypt(stored[0].Resposta),'PRIVATE ORIGINAL resposta do item');assert.equal(decrypt(stored[0].PerguntaAgente),'Pergunta feita ao vivo');assert.match(decrypt(stored[0].JustificativaAgente),/resposta do item/);
-  assert.equal((await call('/me/acompanhamento')).data.acompanhamento.avaliacao.pronta,true);
+  const acomp=(await call('/me/acompanhamento')).data.acompanhamento;
+  assert.equal(acomp.avaliacao.pronta,true);
+  assert.equal(acomp.analise.analise_scores_e_historico,'Análise individual gerada pelo Agente 2');
+  assert.deepEqual(acomp.fontes,['NR-01 / BAT-12']);
+  assert.equal(acomp.respostas.length,12);
+  assert.match(acomp.respostas[0].justificativa,/resposta do item/);
+  assert.ok(analyzeCalls>=1);
 });
 test('Itens pulados não ganham score final; retomar conclui a mesma avaliação',async()=>{
   conversation=await start();next=result('incomplete',11);
@@ -105,7 +127,7 @@ test('Reinício e logout preservam rascunho criptografado no SQLite e retomam so
   assert.ok(!rowBefore.RascunhoCifrado.includes('Pergunta 5 pendente?'));
 
   // Simula reinício do servidor sem perder o rascunho
-  api.closeChat();api=createApi({db,agentWorkerFactory:factory,reports:createReports({getChart:async()=>null})});
+  api.closeChat();api=createApi({db,agentWorkerFactory:factory,reports:reportsFactory()});
   const callsAfterRestart=calls.length;
   const active=await call('/me/chat/active');
   assert.equal(active.status,200);
@@ -129,7 +151,7 @@ test('Reinício e logout preservam rascunho criptografado no SQLite e retomam so
   next=cmd=>{
     seq.push(cmd.operation);
     if(cmd.operation==='restore'){
-      next=c2=>{seq.push(c2.operation);return {...result('completed',12),answers:keys.map(key=>({key,nota:3}))};};
+      next=c2=>{seq.push(c2.operation);return {...result('completed',12),answers:keys.map(key=>({key,nota:3,pergunta:'Pergunta retomada',resposta:'Resposta retomada',justificativa:`Justificativa ${key} após retomada`}))};};
       return {ok:true,state:'active',messages:[],answered:4,answers:[],stateSnapshot:snapshotFor(4)};
     }
     return result();
@@ -140,6 +162,30 @@ test('Reinício e logout preservam rascunho criptografado no SQLite e retomam so
   assert.equal(done.data.conversation.state,'completed');
   assert.equal(db.prepare('SELECT RascunhoCifrado FROM ConversaAgente1 WHERE IdConversa=?').get(conversation.id).RascunhoCifrado,null);
   assert.equal((await call('/me/chat/active')).data.active,false);
+
+  // Pós-conclusão após retomada: RelatorioSnapshot salvo criptografado, acompanhamento com análise + 12 justificativas e PDF funcionando
+  const evalId=done.data.conversation.evaluationId;
+  const snapRow=db.prepare('SELECT Payload FROM RelatorioSnapshot WHERE IdAvaliacao=?').get(evalId);
+  assert.match(snapRow.Payload,/^enc1:/);
+  const acompAfter=await call(`/me/acompanhamento?evaluation=${evalId}`);
+  assert.equal(acompAfter.status,200);
+  assert.equal(acompAfter.data.acompanhamento.avaliacao.pronta,true);
+  assert.equal(acompAfter.data.acompanhamento.analise.conclusao_individual,'Conclusão exploratória individual');
+  assert.equal(acompAfter.data.acompanhamento.respostas.length,12);
+  assert.match(acompAfter.data.acompanhamento.respostas[0].justificativa,/após retomada/);
+
+  const rep=await call(`/me/evaluations/${evalId}`);
+  assert.equal(rep.status,200);
+  assert.equal(rep.data.report.analise.analise_scores_e_historico,'Análise individual gerada pelo Agente 2');
+  assert.equal(rep.data.report.dados.respostas.length,12);
+
+  const pdfRes=await fetch(`${base}/api/me/evaluations/${evalId}/pdf`,{headers:{cookie:sessions.person.cookie,'x-csrf-token':sessions.person.csrf}});
+  assert.equal(pdfRes.status,200);
+  assert.equal(pdfRes.headers.get('content-type'),'application/pdf');
+  const pdfBytes=Buffer.from(await pdfRes.arrayBuffer()).toString('utf8');
+  assert.match(pdfBytes,/^%PDF-/);
+  assert.equal(renderPayloads.at(-1).snapshot.analise.analise_scores_e_historico,'Análise individual gerada pelo Agente 2');
+  assert.equal(renderPayloads.at(-1).snapshot.dados.respostas.length,12);
 });
 
 test('Rascunho expira após 7 dias e é limpo em cancelamento, risco e falha transitória preserva estado',async()=>{
@@ -168,7 +214,7 @@ test('Rascunho expira após 7 dias e é limpo em cancelamento, risco e falha tra
   // Falha transitória (503) ao retomar preserva o rascunho salvo no banco
   next=()=>({...result('active',3),messages:['Pergunta 4?'],stateSnapshot:snapshotFor(3)});
   const convRetry=await start();
-  api.closeChat();api=createApi({db,agentWorkerFactory:factory,reports:createReports({getChart:async()=>null})});
+  api.closeChat();api=createApi({db,agentWorkerFactory:factory,reports:reportsFactory()});
   next=()=>Promise.reject(Object.assign(new Error('IA offline'),{status:503}));
   assert.equal((await call(`/me/chat/${convRetry.id}/messages`,{message:'tentativa',turn:convRetry.turn})).status,503);
   const stillActive=await call('/me/chat/active');

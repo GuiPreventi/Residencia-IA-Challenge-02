@@ -38,7 +38,8 @@ const flag = value => { if (![0, 1, false, true].includes(value)) fail(400, 'Per
 export const publicUser = u => ({ id: u.PublicId, publicId: u.PublicId, isRH: u.IsRH === 1, isADM: u.IsADM === 1, teamId: u.IdEquipe, mustChangePassword: u.TrocarSenha === 1 });
 
 export function createApi({ db = openDatabase(), deliver = sendCredentials, deliverRecovery, reports, agentWorkerFactory } = {}) {
-  const chat=createChat({db,fail,json,workerFactory:agentWorkerFactory});
+  const onEvaluationCompleted=typeof reports?.generatePersonalReport==='function'?(user,evaluationId)=>reports.generatePersonalReport(db,user,evaluationId):null;
+  const chat=createChat({db,fail,json,workerFactory:agentWorkerFactory,onEvaluationCompleted});
   const recovery = createRecovery({db,send:deliverRecovery,body,json,fail});
   const drafts = new Map();
   const attempts = new Map();

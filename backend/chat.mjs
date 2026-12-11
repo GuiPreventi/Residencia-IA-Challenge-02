@@ -13,7 +13,7 @@ const sem=values=>values.length<2?null:Math.round(Math.sqrt(values.reduce((sum,n
 const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());
 const formatTotal=ms=>{const s=Math.max(0,Math.floor(ms/1000));return `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;};
 
-export function createChat({db,fail,json,workerFactory=createAgentWorker}){
+export function createChat({db,fail,json,workerFactory=createAgentWorker,onEvaluationCompleted=null}){
   const sessions=new Map(),starting=new Set(),restoring=new Set();
   function rowFor(user,id){const row=db.prepare('SELECT * FROM ConversaAgente1 WHERE IdConversa=? AND IdUsuario=?').get(id,user.IdUsuario);if(!row)fail(404,'Conversa não encontrada.');return row;}
   function validSession(user){if(!db.prepare('SELECT 1 FROM SessaoWeb s JOIN Usuario u ON s.IdUsuario=u.IdUsuario WHERE s.TokenHash=? AND s.ExpiraEm>? AND u.Ativo=1').get(user.TokenHash,Date.now()))fail(401,'Sua sessão expirou. Entre novamente.');}
@@ -205,6 +205,13 @@ export function createChat({db,fail,json,workerFactory=createAgentWorker}){
       memory.updated=Date.now();
       if(command?.operation==='message')memory.resumed=false;
       if(!activeStates.includes(result.state)){memory.worker.stop();memory.closed=true;}
+      if(result.state==='completed'&&evaluation&&typeof onEvaluationCompleted==='function'){
+        try{
+          await onEvaluationCompleted(user,evaluation);
+        }catch(analysisError){
+          console.error('Análise individual pós-conclusão indisponível:',analysisError?.message||analysisError?.code||'erro');
+        }
+      }
       return {...view(rowFor(user,id)),busy:false};
     }catch(error){
       if(sessions.has(id))clear(id,'error');

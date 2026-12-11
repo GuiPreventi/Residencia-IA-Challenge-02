@@ -18,7 +18,10 @@ export function personalSnapshot(snapshot, publicId) {
       respostas:(d.respostas || []).map(r => ({pilar:r.pilar,pergunta:r.pergunta,nota:r.nota,
         pergunta_agente:r.pergunta_agente ?? null,resposta:r.resposta ?? null,justificativa:r.justificativa ?? null})) },
     analise:snapshot.analise ? { analise_scores_e_historico:snapshot.analise.analise_scores_e_historico,
-      pontos_de_atencao:snapshot.analise.pontos_de_atencao,conclusao_individual:snapshot.analise.conclusao_individual } : null,
+      pontos_de_atencao:snapshot.analise.pontos_de_atencao,
+      ...(Array.isArray(snapshot.analise.recomendacoes) ? { recomendacoes: snapshot.analise.recomendacoes } : {}),
+      ...(typeof snapshot.analise.diretrizes_nr01 === 'string' ? { diretrizes_nr01: snapshot.analise.diretrizes_nr01 } : {}),
+      conclusao_individual:snapshot.analise.conclusao_individual } : null,
     fontes:snapshot.fontes || [], grafico_b64:snapshot.grafico_b64 || null, geradoEm:snapshot.geradoEm,
   });
 }

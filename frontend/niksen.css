@@ -191,6 +191,9 @@ dialog p { color: var(--muted); line-height: 1.65; }
 .metric > span:first-child { color: var(--muted); font-weight: 600; }
 .metric strong small, .dimension small { color: var(--muted); }
 .personal-analysis .metric { min-height: 160px; }
+.personal-analysis .panel { margin-bottom: 22px; }
+.personal-analysis .panel .table-scroll { margin-top: 14px; }
+.personal-analysis .report-title-actions { align-items: center; }
 .analytics-grid .legend, .dimension strong, .dimension > div:first-child { color: var(--deep); }
 .privacy-banner { background: var(--sage); border-color: var(--border); color: var(--deep); }
 .privacy-banner p, .privacy-banner strong { color: var(--deep); }
